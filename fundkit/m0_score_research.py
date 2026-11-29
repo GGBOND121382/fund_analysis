@@ -17,6 +17,14 @@ WEIGHTS={
     "NEAR_RETURN":(.45,.30,.15,.10),
     "NEAR_DRAWDOWN":(.35,.40,.15,.10),
 }
+COMBINED={
+    "NEAR_RETURN_DAILY":("NEAR_RETURN","daily"),
+    "NEAR_RETURN_SORTINO":("NEAR_RETURN","sortino"),
+    "RETURN_DAILY":("RETURN","daily"),
+    "RETURN_SORTINO":("RETURN","sortino"),
+}
+FINAL_MODELS=["BASE","DAILY","SORTINO","NEAR_RETURN","NEAR_RETURN_DAILY",
+              "NEAR_RETURN_SORTINO","RETURN","RETURN_DAILY","RETURN_SORTINO"]
 FOURTH={
     "DAILY":"daily",
     "SHARPE":"sharpe",
@@ -144,6 +152,9 @@ def build_scores(d, actual_shock=False):
         z[model]=wr*pR+wd*pD+wa*stress+wl*pL
     for model,metric in FOURTH.items():
         z[model]=.40*pR+.35*pD+.15*stress+.10*z["P_"+metric]
+    for model,(weight,metric) in COMBINED.items():
+        wr,wd,wa,wl=WEIGHTS[weight]
+        z[model]=wr*pR+wd*pD+wa*stress+wl*z["P_"+metric]
     # Replace the return axis, rather than double-count a ratio as return.
     z["CALMAR"]=.40*z.P_calmar+.35*pD+.15*stress+.10*pL
     return z
