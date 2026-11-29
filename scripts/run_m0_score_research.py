@@ -5,6 +5,7 @@ Historical stress uses a common definition (worst rolling 3-month return),
 not the current event-specific shock metric. All historical folds are
 development evidence, not an untouched test set. No look-ahead selection.
 """
+import argparse
 import sys
 from pathlib import Path
 import json
@@ -15,7 +16,7 @@ from audit_debug_data_20261127 import DATA, ASOF, HORIZONS, read, verify, clean,
 from fundkit.oos_calendar import complete_calendar, VERIFIED_SUSPENSIONS
 from run_oos_model_comparison import FORMATION_DATES
 from fundkit.m0_score_research import (WEIGHTS, MODELS, METRICS, monthly_metrics,
-    product_representatives, build_scores, future_matrix, portfolio_stats, monthly_risk_free)
+    product_representatives, build_scores, future_matrix, portfolio_stats, monthly_risk_free, FINAL_MODELS, COMBINED)
 
 OUT=Path(__file__).resolve().parents[1]/"artifacts/m0_score_research_20261128"
 DEFENSIVE=["中长纯债","短债/中短债","利率债","信用债","指数型-固收"]
@@ -106,10 +107,20 @@ def current(rf):
                     v.to_csv(OUT/f"current_{h}_{u}_{label}_{m}_top50.csv",index=False)
                     # One combined table simplifies downstream rank comparisons.
                     tops.append(v.assign(horizon=h,universe=u,stress=label,model=m))
-                    if shock and u=="all" and m in ("BASE","BALANCED","DRAWDOWN","DAILY","SHARPE","SORTINO"):
+                    if shock and u=="all" and (m in FINAL_MODELS or m in ("BALANCED","DRAWDOWN","SHARPE")):
                         print("CURRENT_TOP",h,m,v.head(10)[["code","name","annualized_return","D","score"]].round(6).to_json(orient="records",force_ascii=False),flush=True)
         audits.append(dict(horizon=h,**a))
-    pd.concat(tops,ignore_index=True).to_csv(OUT/"current_top50.csv",index=False)
+    combined=pd.concat(tops,ignore_index=True)
+    combined.to_csv(OUT/"current_top50.csv",index=False)
+    if set(FINAL_MODELS).issubset(MODELS):
+        primary=combined.loc[combined.universe.eq("all")&combined.stress.eq("actual_shock")&combined.model.eq("NEAR_RETURN")].copy()
+        primary.insert(0,"nav_asof",str(ASOF.date()))
+        primary.insert(1,"status_scope","Eastmoney snapshot 2026-11-17; verify before trading")
+        primary.to_csv(OUT/"candidate_45_30_15_10_top50.csv",index=False,encoding="utf-8-sig")
+        primary.loc[primary["rank"].le(10)].to_csv(OUT/"candidate_45_30_15_10_top10_four_horizons.csv",index=False,encoding="utf-8-sig")
+        for h in HORIZONS:
+            primary.loc[primary.horizon.eq(h)&primary["rank"].le(10)].to_csv(OUT/f"candidate_top10_{h}.csv",index=False,encoding="utf-8-sig")
+        (OUT/"BOARD_SCOPE.md").write_text("候选公式 45/30/15/10，使用实际事件抗跌项；非最终权重决策。\\n净值截止 2026-11-20，东财申赎快照 2026-11-17。\\n排除名称识别锁定期、异常净值、已知不可申赎份额；产品去重。\\n不代表实时可交易、已核验合同或真实费率。\\n",encoding="utf-8")
     pd.DataFrame(sensitivity).to_csv(OUT/"current_sensitivity.csv",index=False)
     return audits
 
@@ -209,6 +220,13 @@ def summarize(rows,ic,quint):
 
 
 def main():
+    global OUT, MODELS
+    parser=argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--final-nine",action="store_true",help="Only the predeclared final 3x3 comparison")
+    args=parser.parse_args()
+    if args.final_nine:
+        OUT=OUT.with_name("m0_final_nine_20261128")
+        MODELS=list(FINAL_MODELS)
     OUT.mkdir(parents=True,exist_ok=True)
     source=verify()
     rf=monthly_risk_free(read(DATA/"oos/factors_daily.csv"))
@@ -218,7 +236,7 @@ def main():
     rows,ic,q=oos(rf)
     summary=summarize(rows,ic,q)
     (OUT/"audit.json").write_text(json.dumps(dict(source=source,weights=WEIGHTS,models=MODELS,
-        current=a,summary=summary,limitations=[
+        current=a,summary=summary,combined=COMBINED,limitations=[
         "past seven folds repeatedly examined; development evidence, no untouched holdout",
         "only one-year historical formation features; current 5y/3y/6m not independently validated",
         "historical rolling 3-month stress proxy is not current event-specific shock",
