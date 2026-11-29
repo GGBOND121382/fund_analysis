@@ -2,7 +2,7 @@ import unittest
 import numpy as np
 import pandas as pd
 from fundkit.m0_score_research import (WEIGHTS, monthly_metrics, build_scores,
-    product_representatives, future_matrix, portfolio_stats, monthly_risk_free)
+    product_representatives, future_matrix, portfolio_stats, monthly_risk_free, COMBINED, FINAL_MODELS)
 
 
 class TestM0Research(unittest.TestCase):
@@ -58,6 +58,12 @@ class TestM0Research(unittest.TestCase):
         np.testing.assert_allclose(a.BASE,.4*a.P_R+.35*a.P_D+
             .15*(a.Aret.rank(pct=False).sub(1)*100+(100-a.Add.rank(pct=False).sub(1)*100))/2+.1*a.P_monthly)
         np.testing.assert_allclose(a.M0_3,(.4*a.P_R+.35*a.P_D+.1*a.P_monthly)/.85)
+        self.assertEqual(len(FINAL_MODELS),9)
+        for model,(weight,metric) in COMBINED.items():
+            wr,wd,wa,wl=WEIGHTS[weight]
+            stress=(a.Aret.rank().sub(1)*100+(100-a.Add.rank().sub(1)*100))/2
+            np.testing.assert_allclose(a[model],wr*a.P_R+wd*a.P_D+wa*stress+wl*a["P_"+metric])
+
 
     def test_strict_future_and_suspension(self):
         days=pd.bdate_range("2025-05-21",periods=70)
