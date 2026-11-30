@@ -74,7 +74,7 @@ def daily_tail(dates,values,cutoff,horizon,expected_return,calendar):
     if not np.isclose(ret,expected_return,rtol=1e-7,atol=1e-9):
         return {"status":"BASELINE_MISMATCH","observed_return":float(ret)}
     x=np.diff(np.log(v))
-    pos=x.clip(min=0); total=pos.sum()
+    pos=np.maximum(x,0); total=pos.sum()
     k=int(np.argmax(x))
     out={"status":"OK","largest_daily_gain":float(np.expm1(x[k])),
          "largest_gain_date":str(n.dates[i+k+1].date()),
