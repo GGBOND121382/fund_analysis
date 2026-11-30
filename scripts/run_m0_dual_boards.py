@@ -44,6 +44,8 @@ def status_snapshot(path):
 
 def filter_shares(df,s,min_limit):
     z=df.merge(s,on="code",how="left",validate="one_to_one")
+    for c in ("R","D","L","Aret","Add","period_return","median3_ann"):
+        if c not in z: z[c]=np.nan
     z["product_key"]=identity_keys(z)
     z["eligibility_reason"]=""
     def mark(mask,reason):
@@ -52,7 +54,7 @@ def filter_shares(df,s,min_limit):
     mark(~cny_comparable(z),"NON_CNY_OR_CURRENCY_REVIEW")
     mark(z.name.str.contains(LOCK_RE,na=False)|z.is_long_periodic.fillna(False)|
          z.is_periodic_unverified.fillna(False),"LOCKED_OR_PERIODIC_REVIEW")
-    mark(z.pricing_basis.eq("adjusted_close") & z.group.str.contains(r"场内ETF|公募REIT",na=False),"EXCHANGE_ONLY_REVIEW")
+    mark(z.pricing_basis.eq("adjusted_close") | (z.name.str.contains("ETF",case=False,na=False)&~z.name.str.contains("联接",na=False)),"EXCHANGE_ONLY_REVIEW")
     mark(z.known_at.isna(),"NO_CHANNEL_STATUS")
     mark(~z.subscription_status.isin(["OPEN","LIMITED"]),"SUBSCRIPTION_NOT_OPEN")
     mark(z.redemption_status.ne("OPEN"),"REDEMPTION_NOT_OPEN")
@@ -104,7 +106,7 @@ def score_products(d):
     for model,w in WEIGHTS.items():
         z["score_"+model]=z[AXES].to_numpy()@np.asarray(w)
         order=z.sort_values(["score_"+model,"code"],ascending=[False,True]).index
-        z.loc[order,"rank_"+model]=np.arange(1,len(z)+1)
+        z["rank_"+model]=pd.Series(np.arange(1,len(z)+1),index=order,dtype="int64").reindex(z.index)
     z["rank_delta_robust_minus_comprehensive"]=z.rank_robust-z.rank_comprehensive
     z["both_top10"]=z.rank_robust.le(10)&z.rank_comprehensive.le(10)
     z["both_top50"]=z.rank_robust.le(50)&z.rank_comprehensive.le(50)
