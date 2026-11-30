@@ -1,0 +1,153 @@
+{
+  "asof": "2026-11-27",
+  "status_file": "data/all_funds/status_20261130_172314.csv",
+  "status_known_at_min": "2026-11-30 09:26:07.648437+00:00",
+  "status_known_at_max": "2026-11-30 09:26:07.648437+00:00",
+  "status_snapshot_age_hours": 2.956740244166667,
+  "status_scope": "current channel indication, not historical PIT or verified contract/fees",
+  "git_sha": "2412221a4f75ffdd80b8ad8d4a5ee378dacb2adc",
+  "weights": {
+    "comprehensive": [
+      0.45,
+      0,
+      0.3,
+      0.15,
+      0.1
+    ],
+    "robust": [
+      0.225,
+      0.225,
+      0.3,
+      0.15,
+      0.1
+    ]
+  },
+  "axes": [
+    "SR",
+    "SM",
+    "SD",
+    "SA",
+    "SL"
+  ],
+  "shock_start": "2026-10-29",
+  "shock_end": "2026-11-13",
+  "minimum_daily_subscription_limit": 500.0,
+  "catalog_codes": 28652,
+  "horizons": {
+    "5y": {
+      "ranked": 4738,
+      "both_top10": 4,
+      "both_top50": 37,
+      "status_counts": {
+        "期限起点缺历史": 13522,
+        "SCORED": 9533,
+        "缺有效净值缓存": 2678,
+        "缺截止日净值": 1827,
+        "低波类别单日涨跌超过3%待核验": 604,
+        "SMOOTHING_REVIEW": 354,
+        "期限中间覆盖不足": 94,
+        "事件期缺数据": 32,
+        "STALE_NAV_SUFFIX_REVIEW": 5,
+        "FLAT_NAV_REVIEW": 3
+      },
+      "eligibility_counts": {
+        "FEATURE_NOT_SCORED": 19119,
+        "RANKED": 4738,
+        "OTHER_ELIGIBLE_SHARE": 2681,
+        "LOCKED_OR_PERIODIC_REVIEW": 1210,
+        "EXCHANGE_ONLY_REVIEW": 495,
+        "SUBSCRIPTION_NOT_OPEN": 316,
+        "LIMIT_TOO_LOW_OR_UNKNOWN": 77,
+        "NON_CNY_OR_CURRENCY_REVIEW": 7,
+        "REDEMPTION_NOT_OPEN": 5,
+        "NO_CHANNEL_STATUS": 4
+      }
+    },
+    "3y": {
+      "ranked": 6003,
+      "both_top10": 5,
+      "both_top50": 37,
+      "status_counts": {
+        "SCORED": 14472,
+        "期限起点缺历史": 8271,
+        "缺有效净值缓存": 2678,
+        "缺截止日净值": 1827,
+        "低波类别单日涨跌超过3%待核验": 679,
+        "SMOOTHING_REVIEW": 512,
+        "期限中间覆盖不足": 146,
+        "事件期缺数据": 54,
+        "FLAT_NAV_REVIEW": 8,
+        "STALE_NAV_SUFFIX_REVIEW": 5
+      },
+      "eligibility_counts": {
+        "FEATURE_NOT_SCORED": 14180,
+        "RANKED": 6003,
+        "OTHER_ELIGIBLE_SHARE": 4643,
+        "LOCKED_OR_PERIODIC_REVIEW": 2406,
+        "EXCHANGE_ONLY_REVIEW": 817,
+        "SUBSCRIPTION_NOT_OPEN": 454,
+        "LIMIT_TOO_LOW_OR_UNKNOWN": 116,
+        "NON_CNY_OR_CURRENCY_REVIEW": 22,
+        "REDEMPTION_NOT_OPEN": 6,
+        "NO_CHANNEL_STATUS": 5
+      }
+    },
+    "1y": {
+      "ranked": 7696,
+      "both_top10": 8,
+      "both_top50": 39,
+      "status_counts": {
+        "SCORED": 20575,
+        "缺有效净值缓存": 2678,
+        "期限起点缺历史": 2152,
+        "缺截止日净值": 1827,
+        "SMOOTHING_REVIEW": 766,
+        "低波类别单日涨跌超过3%待核验": 332,
+        "期限中间覆盖不足": 282,
+        "事件期缺数据": 22,
+        "FLAT_NAV_REVIEW": 14,
+        "STALE_NAV_SUFFIX_REVIEW": 4
+      },
+      "eligibility_counts": {
+        "FEATURE_NOT_SCORED": 8077,
+        "RANKED": 7696,
+        "OTHER_ELIGIBLE_SHARE": 7384,
+        "LOCKED_OR_PERIODIC_REVIEW": 3247,
+        "EXCHANGE_ONLY_REVIEW": 1352,
+        "SUBSCRIPTION_NOT_OPEN": 652,
+        "LIMIT_TOO_LOW_OR_UNKNOWN": 206,
+        "NON_CNY_OR_CURRENCY_REVIEW": 23,
+        "NO_CHANNEL_STATUS": 9,
+        "REDEMPTION_NOT_OPEN": 6
+      }
+    },
+    "6m": {
+      "ranked": 7938,
+      "both_top10": 6,
+      "both_top50": 38,
+      "status_counts": {
+        "SCORED": 21304,
+        "缺有效净值缓存": 2678,
+        "缺截止日净值": 1827,
+        "期限起点缺历史": 1376,
+        "SMOOTHING_REVIEW": 832,
+        "低波类别单日涨跌超过3%待核验": 316,
+        "期限中间覆盖不足": 287,
+        "FLAT_NAV_REVIEW": 20,
+        "事件期缺数据": 12
+      },
+      "eligibility_counts": {
+        "RANKED": 7938,
+        "OTHER_ELIGIBLE_SHARE": 7657,
+        "FEATURE_NOT_SCORED": 7348,
+        "LOCKED_OR_PERIODIC_REVIEW": 3350,
+        "EXCHANGE_ONLY_REVIEW": 1435,
+        "SUBSCRIPTION_NOT_OPEN": 670,
+        "LIMIT_TOO_LOW_OR_UNKNOWN": 213,
+        "NON_CNY_OR_CURRENCY_REVIEW": 26,
+        "NO_CHANNEL_STATUS": 9,
+        "REDEMPTION_NOT_OPEN": 6
+      }
+    }
+  }
+}
