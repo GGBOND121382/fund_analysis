@@ -12,7 +12,7 @@ from run_oos_model_comparison import FORMATION_DATES
 from fundkit.m0_score_research import monthly_risk_free, future_matrix
 from fundkit.m0_tail_audit import score_tail
 from fundkit.oos_calendar import complete_calendar, VERIFIED_SUSPENSIONS
-from fundkit.m0_diversified_selection import MODELS, select, wealth_path, summarize_path
+from fundkit.m0_diversified_selection import MODELS, select, wealth_path, summarize_path, eligible_otc
 
 OUT=Path(__file__).resolve().parents[1]/"artifacts/m0_diversified_selection"
 
@@ -27,7 +27,7 @@ def main():
         f=read(DATA/f"oos/fold_{day}_pre_features.csv.gz")
         m=read(DATA/f"oos/fold_{day}_pre_monthly.csv.gz")
         d=cohort(f,m,t,rf)
-        z=score_tail(d,False)
+        z=score_tail(eligible_otc(d),False)
         # All decisions frozen before opening outcome file.
         selected={model:select(z,model) for model in MODELS}
         codes=sorted({x["code"] for s in selected.values() if s for x in s})
@@ -66,6 +66,7 @@ def main():
     pd.DataFrame(summary).to_csv(OUT/"summary.csv",index=False)
     (OUT/"audit.json").write_text(json.dumps(dict(source=source,models=MODELS,
         limitations=["one-year formation scores only, not exact four-horizon selection",
+        "name-based locked/periodic and exchange-only ETF/REIT exclusions applied before scoring",
         "historical rolling three-month stress proxy; no actual 2026 shock at old dates",
         "current surviving catalog; historical channel availability, actual managers, holdings and fees unavailable",
         "company name prefix and fund category/name are imperfect proxies; no actual industry holdings classification",
