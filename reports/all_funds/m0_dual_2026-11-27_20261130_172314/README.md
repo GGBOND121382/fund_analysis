@@ -46,3 +46,13 @@ python scripts/run_m0_dual_boards.py \
 ## 验收核查
 
 详见 VERIFICATION.md：份额去重、锁定剔除、限额规则、重点基金（009278/007640/003349/025368）、异常收益硬排除、双榜 TOP10 同花顺渠道现场核查（5 只东财可申购但同花顺未代销，已列明）。
+
+## 同花顺可交易过滤版榜单（2026-12-02 追加）
+
+官方榜单为东财渠道口径。同花顺口径过滤版（顺延补位至 TOP50 满员）见：
+
+- `ths_open_top50_{board}_{h}.csv`、`ths_open_top10_{board}_{h}.csv`
+- 剔除名单：`excluded_ths_untradeable_{h}.csv`（含 003155、006762、007640、010477、020530 等 34 只次）
+- 生成脚本：`scripts/build_ths_open_boards.py`；同花顺状态缓存：`data/all_funds/ths_status_cache.csv`
+
+同花顺 buy=0 表示该渠道未代销，不等于产品停售。
