@@ -12,6 +12,14 @@ EQUITY={"混合型-灵活","混合型-偏股","股票型","指数型-股票","�
 def company_proxy(name):
     return str(name).strip()[:2]
 
+def eligible_otc(z):
+    """Conservative name/category proxy; historical channel evidence absent."""
+    n=z.name.fillna("")
+    locked=n.str.contains(r"滚动|持有|定开|定期|封闭",regex=True)
+    listed=(n.str.contains("ETF",case=False)&~n.str.contains("联接"))|n.str.contains("REIT",case=False)|z.group.str.contains("REIT",case=False,na=False)
+    return z.loc[~(locked|listed)].copy()
+
+
 def classify(z):
     z=z.copy()
     z["company_proxy"]=z.name.map(company_proxy)
@@ -26,7 +34,7 @@ def classify(z):
     return z.sort_values(["consensus","code"])
 
 def select(z,model):
-    z=classify(z)
+    z=classify(eligible_otc(z))
     used=set(); companies=set(); result=[]
     def pick(mask,weight,sleeve,distinct=False):
         q=z.loc[mask&~z.code.isin(used)]
