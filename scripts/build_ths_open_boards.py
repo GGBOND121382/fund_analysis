@@ -24,18 +24,31 @@ BOARDS = ["comprehensive", "robust"]
 
 def load_cache(path: Path) -> pd.DataFrame:
     if path.exists():
-        return pd.read_csv(path, dtype={"code": str})
+        return pd.read_csv(path, dtype={"code": str,"buy": str})
     return pd.DataFrame(columns=["code", "ths_name", "sgstat", "shstat", "buy",
                                  "zdsg", "error", "tradeable", "note", "checked_at"])
+
+
+def ths_open_both(row):
+    """Use raw evidence, not truthiness of cached boolean/NaN."""
+    error=row.get("error")
+    if pd.notna(error) and str(error).strip():
+        return False,"查询失败"
+    ok,note=ths_tradeable(dict(error=None,buy=str(row.get("buy")),sgstat=row.get("sgstat")))
+    if ok is not True:
+        return False,note
+    if row.get("shstat")!="开放":
+        return False,"同花顺赎回未确认开放"
+    return True,note
 
 
 def ensure_status(code: str, cache: pd.DataFrame, sleep: float) -> tuple:
     hit = cache[cache["code"] == code]
     if len(hit):
         r = hit.iloc[-1]
-        return bool(r["tradeable"]), str(r["note"])
+        return ths_open_both(r)
     s = fetch_status(code)
-    ok, note = ths_tradeable(s)
+    ok, note = ths_open_both(s)
     s["tradeable"] = ok
     s["note"] = note
     s["checked_at"] = pd.Timestamp.utcnow().isoformat()
