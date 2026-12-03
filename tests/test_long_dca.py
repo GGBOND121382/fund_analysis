@@ -11,7 +11,7 @@ class RulesTest(unittest.TestCase):
         self.assertEqual(sum(FIXED.values()),305)
         self.assertAlmostEqual(BASE.sum(),1)
         for val in [-1,0,1]:
-            w=bounded_weights({k:val if GROUP[k]=="bond" else -val for k in BASE},.5)
+            w=bounded_weights({k:val if GROUP[k]=="bond" else -val for k in BASE.index},.5)
             self.assertAlmostEqual(w.sum(),1)
             for g,(lo,hi) in BOUNDS.items():
                 x=sum(w[k] for k in w.index if GROUP[k]==g)
@@ -32,7 +32,7 @@ class RulesTest(unittest.TestCase):
     def test_settlement(self):
         l=Ledger();l.cash=1000.;d=pd.Timestamp("2026-01-01")
         l.buy("009615",1000,1,0,d,.0005)
-        l.sell("009615",500,1,1,d+pd.Timedelta(days=1),.0005,"test")
+        l.sell("009615",500,1,1,1,d+pd.Timedelta(days=1),.0005,"test")
         self.assertEqual(l.cash,0)
         self.assertAlmostEqual(l.receivables(),492.5)
         l.settle(3);self.assertEqual(l.cash,0)
@@ -43,7 +43,7 @@ class RulesTest(unittest.TestCase):
         nav=pd.concat([pd.DataFrame(dict(code=c,date=days,pub=pub,nav=np.exp(np.arange(len(days))*.0001))) for c in CODES],ignore_index=True)
         weeks=pd.date_range("2021-01-01","2025-02-28",freq="W-FRI").tz_localize("Asia/Shanghai")
         f=[]
-        for k in BASE:
+        for k in BASE.index:
             keys=set(FACTORS[k]["V"])|set(FACTORS[k]["E"])|set(STRESS.get(k,{}))
             for x in keys:
                 f.append(pd.DataFrame(dict(sleeve=k,factor=x,obs=weeks,pub=weeks+pd.Timedelta(days=1),value=np.arange(len(weeks),dtype=float))))
