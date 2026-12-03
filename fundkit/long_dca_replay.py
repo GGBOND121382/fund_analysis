@@ -12,36 +12,45 @@ class Ledger:
         self.cash=0.;self.pending=[];self.lots=defaultdict(list);self.fees=0.;self.trades=[]
     def qty(self,c):return sum(x[0] for x in self.lots[c])
     def cost(self,c):return sum(x[1] for x in self.lots[c])
-    def receivables(self):return sum(x[1] for x in self.pending)
-    def settle(self,i):
-        self.cash+=sum(x[1] for x in self.pending if x[0]<=i)
-        self.pending=[x for x in self.pending if x[0]>i]
+    def receivables(self,known_dates=None):
+        return sum(x[1] if known_dates is None or x[3]<=known_dates[x[2]] else x[4] for x in self.pending)
+    def settle(self,i,known_dates=None):
+        ready=lambda x:x[0]<=i and (known_dates is None or x[3]<=known_dates[x[2]])
+        self.cash+=sum(x[1] for x in self.pending if ready(x))
+        self.pending=[x for x in self.pending if not ready(x)]
+    def known_value(self,c,mark,known_date):
+        # For unconfirmed subscriptions, value the paid amount net of assumed
+        # subscription fee. Do not infer hidden execution price through shares.
+        return sum(x[0]*mark if x[3]<=known_date else x[1]-x[4] for x in self.lots[c])
     def buy(self,c,b,p,i,d,fee):
         if b<=1e-8:return
         if b>self.cash+1e-6:raise ValueError("overspend")
         cost=b*fee;self.cash-=b;self.fees+=cost
-        self.lots[c].append([(b-cost)/p,b,i,d])
+        self.lots[c].append([(b-cost)/p,b,i,d,cost])
         self.trades.append((str(d.date()),c,"BUY",b,cost,"allocation"))
-    def sell(self,c,amount,mark,p,i,d,fee,reason):
+    def sell(self,c,amount,mark,p,i,d,fee,reason,known_date=None):
         if amount<=0:return
         q=min(self.qty(c),amount/mark)
-        gross=cost=0.
+        gross=cost=estimate=0.
         foreign=GROUP[CODE_TO_SLEEVE[c]]=="foreign"
         lag=3 if foreign else 1
         for lot in self.lots[c]:
             if q<=1e-10:break
-            if i-lot[2]<lag:continue
+            if i-lot[2]<lag or (known_date is not None and lot[3]>known_date):continue
             take=min(q,lot[0]);value=take*p
-            charge=value*(max(.015,fee) if (d-lot[3]).days<7 else fee)
-            frac=take/lot[0];lot[0]-=take;lot[1]*=1-frac
-            q-=take;gross+=value;cost+=charge
+            rate=max(.015,fee) if (d-lot[3]).days<7 else fee
+            charge=value*rate
+            frac=take/lot[0];lot[0]-=take;lot[1]*=1-frac;lot[4]*=1-frac
+            q-=take;gross+=value;cost+=charge;estimate+=take*mark*(1-rate)
         self.lots[c]=[x for x in self.lots[c] if x[0]>1e-10]
         if gross:
-            self.pending.append((i+(7 if foreign else 3),gross-cost))
+            self.pending.append((i+(7 if foreign else 3),gross-cost,c,d,estimate))
             self.fees+=cost;self.trades.append((str(d.date()),c,"SELL",gross,cost,reason))
 
-def sleeve_values(ledger,prices):
-    return pd.Series({k:sum(ledger.qty(c)*prices[c] for c in cs) for k,(_,cs,*_) in SLEEVES.items()})
+def sleeve_values(ledger,prices,known_dates=None):
+    return pd.Series({k:sum(ledger.qty(c)*prices[c] if known_dates is None else
+                      ledger.known_value(c,prices[c],known_dates[c]) for c in cs)
+                      for k,(_,cs,*_) in SLEEVES.items()})
 
 def xirr(flows,final,days):
     # Contributions are beginning-of-day; terminal value at final close.
@@ -78,16 +87,23 @@ def replay(n,f,rf,calendar,start,end,model,budget=1500.,lam=.25,fee=.0005,caps=N
             cap[c]=float(v)
     ledger=Ledger();risk=RiskState();loss={k:LossState() for k in BASE.index}
     high={k:None for k in BASE.index};last_mark={};unit=1.;peak=1.;prev=0.
-    out=[];flows=[];miss_fills=0;start_cash=0.
+    out=[];flows=[];miss_fills=0
+    decision_unit=1.;decision_peak=1.;previous_decision_value=None
     for i,d in enumerate(days):
-        t=cutoff(d);ledger.settle(i)
+        t=cutoff(d)
         visible={c:sig.visible(c,t) for c in CODES}
         if any(g.empty for g in visible.values()):raise ValueError("DATA_BLOCKED no visible NAV at "+str(d.date()))
         price={c:float(g.nav.iloc[-1]) for c,g in visible.items()}
-        pre=sleeve_values(ledger,price)
-        a=pre.sum()+ledger.cash+ledger.receivables()
+        known_dates={c:g.date.iloc[-1] for c,g in visible.items()}
+        ledger.settle(i,known_dates)
+        pre=sleeve_values(ledger,price,known_dates)
+        a=pre.sum()+ledger.cash+ledger.receivables(known_dates)
+        if previous_decision_value is not None:
+            decision_unit*=a/(previous_decision_value+budget)
+        previous_decision_value=a
+        decision_peak=max(decision_peak,decision_unit)
         ledger.cash+=budget;flows.append(budget)
-        equity_dd=1-unit/peak
+        equity_dd=1-decision_unit/decision_peak
         if cfg["risk"]:risk.update(equity_dd)
         vals={};scores={};risk_score={};dd={};theta={};trigger={};scales={}
         for k in BASE.index:
@@ -116,7 +132,7 @@ def replay(n,f,rf,calendar,start,end,model,budget=1500.,lam=.25,fee=.0005,caps=N
                 if GROUP[k]!="bond":w[k]*=risk.multiplier
         reserve=max(0.,1-w.sum())
         total=a+budget
-        known_receivables=ledger.receivables()
+        known_receivables=ledger.receivables(known_dates)
         sold=set()
         # Decide all sales using only known marks, with loss/portfolio risk priority.
         for k,(_,cs,group,_,rho) in SLEEVES.items():
@@ -136,15 +152,18 @@ def replay(n,f,rf,calendar,start,end,model,budget=1500.,lam=.25,fee=.0005,caps=N
                 excess=max(0.,group_value-BOUNDS[group][1]*total)*pre[k]/group_value
                 if excess>sell:sell=excess;reason="group_cap"
             if sell>1e-8:
+                before_qty=sum(ledger.qty(c) for c in cs)
                 sold.add(k)
                 for c in cs:
                     p=actual.at[d,c]
                     if not np.isfinite(p):miss_fills+=1;continue
-                    amount=sell*ledger.qty(c)*price[c]/pre[k]
-                    ledger.sell(c,amount,price[c],float(p),i,d,fee,reason)
+                    amount=sell*ledger.known_value(c,price[c],known_dates[c])/pre[k]
+                    ledger.sell(c,amount,price[c],float(p),i,d,fee,reason,known_dates[c])
+                if trigger[k] and abs(sum(ledger.qty(c) for c in cs)-before_qty)<1e-9:
+                    loss[k].latched=False
         # Fixed subscriptions are preserved within 1500, except same-sleeve sale
         # or M8 risk override. No purchase uses unsettled sale proceeds.
-        post=sleeve_values(ledger,price)
+        post=sleeve_values(ledger,price,known_dates)
         fixed={c:min(float(v),cap[c]) for c,v in FIXED.items()
                if CODE_TO_SLEEVE[c] not in sold and not (cfg["risk"] and risk.level and GROUP[CODE_TO_SLEEVE[c]]!="bond" and post[CODE_TO_SLEEVE[c]]>=w[CODE_TO_SLEEVE[c]]*total)}
         planned=np.array([fixed.get(c,0.) for c in CODES])
@@ -176,7 +195,7 @@ def replay(n,f,rf,calendar,start,end,model,budget=1500.,lam=.25,fee=.0005,caps=N
         if value<=0 or ledger.cash<-.001:raise ValueError("invalid cash/wealth")
         unit*=value/(prev+budget);peak=max(peak,unit);prev=value
         out.append(dict(date=d,value=value,unit=unit,drawdown=1-unit/peak,cash=ledger.cash,
-                        receivables=ledger.receivables(),risk_level=risk.level,fees=ledger.fees,
+                        receivables=ledger.receivables(),risk_level=risk.level,decision_drawdown=equity_dd,fees=ledger.fees,
                         **{"weight_"+k:float(final[k]/value) for k in BASE.index}))
     frame=pd.DataFrame(out)
     years=(days[-1]-days[0]).days/365.2425
