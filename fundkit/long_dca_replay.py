@@ -66,7 +66,7 @@ def replay(n,f,rf,calendar,start,end,model,budget=1500.,lam=.25,fee=.0005,caps=N
     for c in CODES:
         last=pd.Series(wide[c].dropna().index,index=wide[c].dropna().index)
         last=last.reindex(last.index.union(days)).sort_index().ffill().reindex(days)
-        if ((days-last.to_numpy()).days>7).any():raise ValueError("DATA_BLOCKED stale NAV "+c)
+        if ((days-pd.DatetimeIndex(last)).days>7).any():raise ValueError("DATA_BLOCKED stale NAV "+c)
     # Historical cap scenario: existing QDII daily amounts are conservative assumed caps,
     # not claimed PIT facts. User-supplied dated caps can be injected later.
     cap={c:float(FIXED[c]) if GROUP[CODE_TO_SLEEVE[c]]=="foreign" else 1e15 for c in CODES}
@@ -114,6 +114,7 @@ def replay(n,f,rf,calendar,start,end,model,budget=1500.,lam=.25,fee=.0005,caps=N
                 if GROUP[k]!="bond":w[k]*=risk.multiplier
         reserve=max(0.,1-w.sum())
         total=a+budget
+        known_receivables=ledger.receivables()
         sold=set()
         # Decide all sales using only known marks, with loss/portfolio risk priority.
         for k,(_,cs,group,_,rho) in SLEEVES.items():
@@ -148,7 +149,7 @@ def replay(n,f,rf,calendar,start,end,model,budget=1500.,lam=.25,fee=.0005,caps=N
         if planned.sum()>ledger.cash:planned*=ledger.cash/planned.sum()
         fixed_sleeve=pd.Series({k:sum(planned[CODES.index(c)] for c in cs) for k,(_,cs,*_) in SLEEVES.items()})
         planned_cash=ledger.cash-planned.sum()
-        usable=max(0.,planned_cash-max(0.,reserve*total-ledger.receivables()))
+        usable=max(0.,planned_cash-max(0.,reserve*total-known_receivables))
         if not cfg["dynamic"]:usable=min(usable,max(0.,budget-planned.sum()))
         capacity=[];pref=[]
         for k,(_,cs,*_) in SLEEVES.items():
