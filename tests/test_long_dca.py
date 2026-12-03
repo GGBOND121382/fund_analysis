@@ -37,6 +37,20 @@ class RulesTest(unittest.TestCase):
         self.assertAlmostEqual(l.receivables(),492.5)
         l.settle(3);self.assertEqual(l.cash,0)
         l.settle(4);self.assertAlmostEqual(l.cash,492.5)
+    def test_pending_marks_do_not_leak_execution_prices(self):
+        d=pd.Timestamp("2026-01-05");last=d-pd.Timedelta(days=1)
+        a,b=Ledger(),Ledger()
+        for l,p in [(a,1.),(b,2.)]:
+            l.cash=1000.;l.buy("009615",1000,p,0,d,.0005)
+            self.assertAlmostEqual(l.known_value("009615",.8,last),999.5)
+            l.sell("009615",500,.8,1.2,1,d+pd.Timedelta(days=1),.0005,"test",last)
+            self.assertEqual(l.receivables(),0.)
+        a.sell("009615",400,1.,1.2,2,d+pd.Timedelta(days=2),.0005,"test",d)
+        self.assertAlmostEqual(a.receivables({"009615":d}),394.)
+        self.assertAlmostEqual(a.receivables(),472.8)
+        a.settle(10,{"009615":d});self.assertEqual(a.cash,0.)
+        a.settle(10,{"009615":d+pd.Timedelta(days=2)})
+        self.assertAlmostEqual(a.cash,472.8)
     def test_all_models_and_no_future(self):
         days=pd.bdate_range("2021-01-01","2025-02-28")
         pub=days.tz_localize("Asia/Shanghai")+pd.Timedelta(days=1,hours=20)
