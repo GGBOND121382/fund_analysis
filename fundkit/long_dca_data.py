@@ -73,10 +73,10 @@ class Signals:
         # Sample weekly as-of values from distinct observation dates; never duplicate a
         # monthly vintage into 104 pretend independent observations.
         week=g.assign(week=g.obs.dt.tz_localize(None).dt.to_period("W")).drop_duplicates("week",keep="last")
-        # Monthly EPS series requires >=24 distinct months; no daily forward-fill fake history.
+        # EPS requires >=8 distinct releases and >=2 years, allowing quarterly sources.
         if x=="eps_yoy":
             h=week.value.iloc[:-1].to_numpy()
-            if len(h)<24:return None
+            if len(h)<8 or week.obs.iloc[-1]-week.obs.iloc[0]<pd.Timedelta(days=730):return None
             return float(direction*(2*((h<week.value.iloc[-1]).sum()+.5*(h==week.value.iloc[-1]).sum())/len(h)-1))
         return percentile_score(week.value.iloc[:-1],week.value.iloc[-1],direction)
     def weekly(self,k,t):
