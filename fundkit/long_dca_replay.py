@@ -1,0 +1,188 @@
+"""Cash-flow-aware daily replay, with no same-day signal NAV or sale-cash reuse."""
+from __future__ import annotations
+from collections import defaultdict
+import numpy as np
+import pandas as pd
+from scipy.optimize import brentq
+from fundkit.long_dca_rules import *
+from fundkit.long_dca_data import Signals, cutoff
+
+class Ledger:
+    def __init__(self):
+        self.cash=0.;self.pending=[];self.lots=defaultdict(list);self.fees=0.;self.trades=[]
+    def qty(self,c):return sum(x[0] for x in self.lots[c])
+    def cost(self,c):return sum(x[1] for x in self.lots[c])
+    def receivables(self):return sum(x[1] for x in self.pending)
+    def settle(self,i):
+        self.cash+=sum(x[1] for x in self.pending if x[0]<=i)
+        self.pending=[x for x in self.pending if x[0]>i]
+    def buy(self,c,b,p,i,d,fee):
+        if b<=1e-8:return
+        if b>self.cash+1e-6:raise ValueError("overspend")
+        cost=b*fee;self.cash-=b;self.fees+=cost
+        self.lots[c].append([(b-cost)/p,b,i,d])
+        self.trades.append((str(d.date()),c,"BUY",b,cost,"allocation"))
+    def sell(self,c,amount,mark,p,i,d,fee,reason):
+        if amount<=0:return
+        q=min(self.qty(c),amount/mark)
+        gross=cost=0.
+        foreign=GROUP[CODE_TO_SLEEVE[c]]=="foreign"
+        lag=3 if foreign else 1
+        for lot in self.lots[c]:
+            if q<=1e-10:break
+            if i-lot[2]<lag:continue
+            take=min(q,lot[0]);value=take*p
+            charge=value*(max(.015,fee) if (d-lot[3]).days<7 else fee)
+            frac=take/lot[0];lot[0]-=take;lot[1]*=1-frac
+            q-=take;gross+=value;cost+=charge
+        self.lots[c]=[x for x in self.lots[c] if x[0]>1e-10]
+        if gross:
+            self.pending.append((i+(7 if foreign else 3),gross-cost))
+            self.fees+=cost;self.trades.append((str(d.date()),c,"SELL",gross,cost,reason))
+
+def sleeve_values(ledger,prices):
+    return pd.Series({k:sum(ledger.qty(c)*prices[c] for c in cs) for k,(_,cs,*_) in SLEEVES.items()})
+
+def xirr(flows,final,days):
+    # Contributions are beginning-of-day; terminal value at final close.
+    years=(days-days[0]).days.to_numpy()/365.2425
+    def f(r):return float(final/(1+r)**years[-1]-np.sum(np.asarray(flows)/(1+r)**years))
+    try:return float(brentq(f,-.999,100.))
+    except ValueError:return None
+
+def replay(n,f,rf,calendar,start,end,model,budget=1500.,lam=.25,fee=.0005,caps=None):
+    if model not in MODELS or budget<sum(FIXED.values()):raise ValueError("bad model or budget")
+    cfg=MODELS[model];sig=Signals(n,f,rf)
+    days=calendar[(calendar>=pd.Timestamp(start))&(calendar<=pd.Timestamp(end))]
+    if len(days)<2:raise ValueError("empty replay")
+    wide=n.pivot(index="date",columns="code",values="nav").sort_index().reindex(columns=CODES)
+    # Economic valuation only; never passed to decision signal.
+    actual=wide.reindex(days)
+    marks=wide.reindex(wide.index.union(days)).sort_index().ffill().reindex(days)
+    if marks.isna().any().any():raise ValueError("DATA_BLOCKED no initial NAV")
+    # Avoid claiming complete outcome with stale terminal valuation.
+    if actual.iloc[-1].isna().any():raise ValueError("DATA_BLOCKED terminal NAV missing")
+    # Every active series must have fresh NAV within a calendar week.
+    for c in CODES:
+        last=pd.Series(wide[c].dropna().index,index=wide[c].dropna().index)
+        last=last.reindex(last.index.union(days)).sort_index().ffill().reindex(days)
+        if ((days-last.to_numpy()).days>7).any():raise ValueError("DATA_BLOCKED stale NAV "+c)
+    # Historical cap scenario: existing QDII daily amounts are conservative assumed caps,
+    # not claimed PIT facts. User-supplied dated caps can be injected later.
+    cap={c:float(FIXED[c]) if GROUP[CODE_TO_SLEEVE[c]]=="foreign" else 1e15 for c in CODES}
+    if caps:
+        for c,v in caps.items():
+            if c not in cap or not np.isfinite(v) or v<0:raise ValueError("bad cap")
+            cap[c]=float(v)
+    ledger=Ledger();risk=RiskState();loss={k:LossState() for k in BASE}
+    high={k:None for k in BASE};last_mark={};unit=1.;peak=1.;prev=0.
+    out=[];flows=[];miss_fills=0;start_cash=0.
+    for i,d in enumerate(days):
+        t=cutoff(d);ledger.settle(i)
+        visible={c:sig.visible(c,t) for c in CODES}
+        if any(g.empty for g in visible.values()):raise ValueError("DATA_BLOCKED no visible NAV at "+str(d.date()))
+        price={c:float(g.nav.iloc[-1]) for c,g in visible.items()}
+        pre=sleeve_values(ledger,price)
+        a=pre.sum()+ledger.cash+ledger.receivables()
+        ledger.cash+=budget;flows.append(budget)
+        equity_dd=1-unit/peak
+        if cfg["risk"]:risk.update(equity_dd)
+        vals={};scores={};risk_score={};dd={};theta={};trigger={};scales={}
+        for k in BASE.index:
+            need=cfg["V"] or cfg["M"] or cfg["E"]
+            v=sig.weekly(k,t) if need else {}
+            vals[k]=v
+            dims=[v.get(x) for x in ("V","M","E") if cfg[x]]
+            if any(x is None for x in dims):raise ValueError(f"DATA_BLOCKED {model} {k} {d.date()} missing enabled dimension")
+            scores[k]=float(np.mean(dims)) if dims else 0.
+            z=visible[REP[k]];p=z.nav.to_numpy();stamp=z.date.iloc[-1]
+            fresh=last_mark.get(k)!=stamp
+            if high[k] is None or (pre[k]<=1e-8 and fresh):high[k]=p[-1]
+            high[k]=max(high[k],p[-1]);last_mark[k]=stamp
+            dd[k]=1-p[-1]/high[k]
+            theta[k]=max(SLEEVES[k][3],2*np.std(p[-61:][1:]/p[-61:][:-1]-1,ddof=1)*np.sqrt(20)) if len(p)>=61 else SLEEVES[k][3]
+            scales[k]=1.;trigger[k]=False
+            if cfg["loss"]:
+                stress=sig.stress(k,t)
+                if stress is None:raise ValueError(f"DATA_BLOCKED {model} {k} credit stress {d.date()}")
+                s=int(v["M"]<0)+int(min(v["E"],stress)<-.4)+int(dd[k]>theta[k])
+                risk_score[k]=s;trigger[k]=loss[k].update(s,stamp)
+                scales[k]=(1.,1.,.5,0.)[s]
+        w=bounded_weights(scores,lam if cfg["dynamic"] else 0.)
+        if cfg["risk"]:
+            for k in w.index:
+                if GROUP[k]!="bond":w[k]*=risk.multiplier
+        reserve=max(0.,1-w.sum())
+        total=a+budget
+        sold=set()
+        # Decide all sales using only known marks, with loss/portfolio risk priority.
+        for k,(_,cs,group,_,rho) in SLEEVES.items():
+            if pre[k]<=1e-8:continue
+            target=w[k]*total
+            sell=0.;reason=""
+            if cfg["risk"] and risk.level and group!="bond":
+                sell=max(0.,pre[k]-target);reason="portfolio_risk"
+            if cfg["loss"] and trigger[k] and (k.startswith("active") or k in ("short","pure")):
+                if .25*pre[k]>sell:sell=.25*pre[k];reason="loss"
+            if cfg["profit"]:
+                cost=sum(ledger.cost(c) for c in cs)
+                gain=pre[k]/cost-1 if cost>0 else 0.
+                if vals[k]["V"]<-.4 and vals[k]["M"]<=0 and gain>=rho and pre[k]>1.2*target:
+                    if pre[k]-target>sell:sell=pre[k]-target;reason="profit"
+                group_value=sum(pre[x] for x in BASE.index if GROUP[x]==group)
+                excess=max(0.,group_value-BOUNDS[group][1]*total)*pre[k]/group_value
+                if excess>sell:sell=excess;reason="group_cap"
+            if sell>1e-8:
+                sold.add(k)
+                for c in cs:
+                    p=actual.at[d,c]
+                    if not np.isfinite(p):miss_fills+=1;continue
+                    amount=sell*ledger.qty(c)*price[c]/pre[k]
+                    ledger.sell(c,amount,price[c],float(p),i,d,fee,reason)
+        # Fixed subscriptions are preserved within 1500, except same-sleeve sale
+        # or M8 risk override. No purchase uses unsettled sale proceeds.
+        post=sleeve_values(ledger,price)
+        fixed={c:min(float(v),cap[c]) for c,v in FIXED.items()
+               if CODE_TO_SLEEVE[c] not in sold and not (cfg["risk"] and risk.level and GROUP[CODE_TO_SLEEVE[c]]!="bond" and post[CODE_TO_SLEEVE[c]]>=w[CODE_TO_SLEEVE[c]]*total)}
+        planned=np.array([fixed.get(c,0.) for c in CODES])
+        if planned.sum()>ledger.cash:planned*=ledger.cash/planned.sum()
+        fixed_sleeve=pd.Series({k:sum(planned[CODES.index(c)] for c in cs) for k,(_,cs,*_) in SLEEVES.items()})
+        planned_cash=ledger.cash-planned.sum()
+        usable=max(0.,planned_cash-max(0.,reserve*total-ledger.receivables()))
+        if not cfg["dynamic"]:usable=min(usable,max(0.,budget-planned.sum()))
+        capacity=[];pref=[]
+        for k,(_,cs,*_) in SLEEVES.items():
+            gap=max(0.,w[k]*total-post[k]-fixed_sleeve[k])
+            if not cfg["dynamic"]:gap=max(0.,w[k]*budget-fixed_sleeve[k])
+            room=sum(max(0.,cap[c]-planned[CODES.index(c)]) for c in cs)
+            capacity.append(min(gap,room) if k not in sold and scales[k]>0 else 0.)
+            pref.append(gap*scales[k])
+        extra=allocate(usable,capacity,pref)
+        for k,buy in zip(BASE.index,extra):
+            cs=SLEEVES[k][1]
+            room=[max(0.,cap[c]-planned[CODES.index(c)]) for c in cs]
+            proportions=[FIXED.get(c,1) for c in cs]
+            for c,amount in zip(cs,allocate(float(buy),room,proportions)):planned[CODES.index(c)]+=amount
+        for c,b in zip(CODES,planned):
+            if b<=1e-8:continue
+            p=actual.at[d,c]
+            if not np.isfinite(p):miss_fills+=1;continue
+            ledger.buy(c,float(b),float(p),i,d,fee)
+        final=sleeve_values(ledger,marks.loc[d])
+        value=float(final.sum()+ledger.cash+ledger.receivables())
+        if value<=0 or ledger.cash<-.001:raise ValueError("invalid cash/wealth")
+        unit*=value/(prev+budget);peak=max(peak,unit);prev=value
+        out.append(dict(date=d,value=value,unit=unit,drawdown=1-unit/peak,cash=ledger.cash,
+                        receivables=ledger.receivables(),risk_level=risk.level,fees=ledger.fees,
+                        **{"weight_"+k:float(final[k]/value) for k in BASE.index}))
+    frame=pd.DataFrame(out)
+    years=(days[-1]-days[0]).days/365.2425
+    r=float(unit**(1/years)-1);mdd=float(frame.drawdown.max())
+    summary=dict(model=model,start=str(days[0].date()),end=str(days[-1].date()),days=len(days),
+        budget=budget,lam=lam,principal=float(sum(flows)),value=prev,profit=prev-sum(flows),
+        twr_cagr=r,xirr=xirr(flows,prev,days),mdd=mdd,calmar=r/mdd if mdd>0 else None,
+        fees=ledger.fees,sells=sum(x[2]=="SELL" for x in ledger.trades),buys=sum(x[2]=="BUY" for x in ledger.trades),
+        turnover=sum(x[3] for x in ledger.trades if x[2]=="SELL")/float(frame.value.mean())/years,
+        mean_cash_share=float(((frame.cash+frame.receivables)/frame.value).mean()),
+        missing_nav_order_cancellations=miss_fills)
+    return summary,frame,pd.DataFrame(ledger.trades,columns=["date","code","side","amount","fee","reason"])
