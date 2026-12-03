@@ -74,8 +74,8 @@ def replay(n,f,rf,calendar,start,end,model,budget=1500.,lam=.25,fee=.0005,caps=N
         for c,v in caps.items():
             if c not in cap or not np.isfinite(v) or v<0:raise ValueError("bad cap")
             cap[c]=float(v)
-    ledger=Ledger();risk=RiskState();loss={k:LossState() for k in BASE}
-    high={k:None for k in BASE};last_mark={};unit=1.;peak=1.;prev=0.
+    ledger=Ledger();risk=RiskState();loss={k:LossState() for k in BASE.index}
+    high={k:None for k in BASE.index};last_mark={};unit=1.;peak=1.;prev=0.
     out=[];flows=[];miss_fills=0;start_cash=0.
     for i,d in enumerate(days):
         t=cutoff(d);ledger.settle(i)
