@@ -53,8 +53,10 @@ def xirr(flows,final,days):
 def replay(n,f,rf,calendar,start,end,model,budget=1500.,lam=.25,fee=.0005,caps=None):
     if model not in MODELS or budget<sum(FIXED.values()):raise ValueError("bad model or budget")
     cfg=MODELS[model];sig=Signals(n,f,rf)
+    if pd.Timestamp(start) not in calendar or pd.Timestamp(end) not in calendar:
+        raise ValueError("DATA_BLOCKED requested start/end absent from trading calendar")
     days=calendar[(calendar>=pd.Timestamp(start))&(calendar<=pd.Timestamp(end))]
-    if len(days)<2:raise ValueError("empty replay")
+    if len(days)<2:raise ValueError("DATA_BLOCKED empty replay")
     wide=n.pivot(index="date",columns="code",values="nav").sort_index().reindex(columns=CODES)
     # Economic valuation only; never passed to decision signal.
     actual=wide.reindex(days)
