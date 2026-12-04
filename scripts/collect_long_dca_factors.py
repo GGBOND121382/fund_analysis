@@ -182,13 +182,16 @@ def main():
         cpi["时间"] = pd.to_datetime(cpi["时间"])
         cpi["发布日期"] = pd.to_datetime(cpi["发布日期"])
         cpi["v"] = cpi["现值"] / 100
-        # real yield at obs date t uses the CPI release actually published by t+lag
-        cpi_v = cpi.set_index("时间")["v"].sort_index()
-        real = us10.to_frame("us10")
-        ref = cpi_v.reindex(real.index - pd.DateOffset(months=1), method="ffill",
-                            tolerance=pd.Timedelta(days=45))
-        real["real"] = real["us10"] - ref.to_numpy()
-        real = real.dropna()
+        # Use the last CPI release available by the nominal yield observation.
+        # Never align by reference month alone: the last month's CPI is often
+        # still unpublished. Source remains a revised-vintage ex-post proxy.
+        released=cpi.sort_values(["发布日期","时间"]).drop_duplicates("发布日期",keep="last")
+        nominal=us10.rename("us10").rename_axis("obs").reset_index().sort_values("obs")
+        real=pd.merge_asof(nominal,released[["发布日期","v"]].sort_values("发布日期"),
+                           left_on="obs",right_on="发布日期",direction="backward",
+                           tolerance=pd.Timedelta(days=62)).dropna(subset=["us10","v"])
+        real=real.set_index("obs")
+        real["real"]=real["us10"]-real["v"]
         out.append(rows("gold", "real_yield", real.index, real["real"], EM_US_PUB_LAG,
                         "eastmoney US10Y - US CPI yoy (ex-post real proxy; not TIPS)"))
         out.append(rows("gold", "real_yield_chg20", real.index, chg20(real["real"]), EM_US_PUB_LAG,
