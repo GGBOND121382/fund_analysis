@@ -49,22 +49,84 @@ MODELS={f"M{i}":dict(dynamic=i>0,V=i>=2,M=i>=3,E=i>=4,
                       profit=i in (5,7,8),loss=i in (6,7,8),risk=i==8)
         for i in range(9)}
 
-def bounded_weights(scores,lam=.25):
-    raw=BASE*(1+lam*pd.Series(scores,index=BASE.index,dtype=float))
+# Predeclared alternatives, not optimized using the realized returns.
+# Each category preserves the B portfolio's internal relative proportions.
+STRATEGIC={
+ "A":(.60,.10,.10,.10,.10),
+ "B":(.45,.10,.15,.20,.10),
+ "C":(.30,.15,.20,.20,.15),
+ "D":(.20,.15,.30,.25,.10),
+ "E":(.30,.10,.15,.30,.15),
+ "F":(.30,.10,.30,.20,.10),
+}
+def strategic_base(name="B"):
+    amounts=STRATEGIC[name]
+    buckets=[["policy","short","pure"],["csi"],
+             ["active1","active2","active3","active4"],
+             ["nasdaq","sp500","spew"],["gold"]]
+    w=BASE.copy()
+    for amount,keys in zip(amounts,buckets):
+        w.loc[keys]=amount*BASE.loc[keys]/BASE.loc[keys].sum()
+    return w
+
+def scenario_bounds(base):
+    out={}
+    for g in BOUNDS:
+        center=sum(base[k] for k in base.index if GROUP[k]==g)
+        band=.05 if g=="gold" else .10
+        out[g]=(max(0.,center-band),min(1.,center+band))
+    return out
+
+# Missing data is not silently imputed. Core is a distinct, predeclared model:
+# use available ERP instead of redundant PB, no US valuation/earnings signal;
+# exclude the original CPI-based real-rate series (publication bug).
+# US_PROXY adds a shared US-market signal, not an estimate of index-specific PE.
+from copy import deepcopy
+CORE_FACTORS=deepcopy(FACTORS)
+for k in ("csi","active1","active2","active3","active4"):
+    CORE_FACTORS[k]["V"]={"erp":1}
+for k in ("nasdaq","sp500","spew"):
+    CORE_FACTORS[k]={"V":{},"E":{}}
+CORE_FACTORS["gold"]={"V":{},"E":{"usd_chg20":-1}}
+US_PROXY_FACTORS=deepcopy(CORE_FACTORS)
+for k in ("nasdaq","sp500","spew"):
+    US_PROXY_FACTORS[k]={"V":{"us_market_pe":-1},"E":{"us_market_eps_yoy":1}}
+PROFILES={"strict":FACTORS,"core":CORE_FACTORS,"us_proxy":US_PROXY_FACTORS}
+# Optional real-rate model requires new, publication-safe TIPS series.
+TIPS_FACTORS=deepcopy(US_PROXY_FACTORS)
+TIPS_FACTORS["nasdaq"]["E"]["tips_chg20"]=-1
+TIPS_FACTORS["gold"]["V"]={"tips":-1}
+TIPS_FACTORS["gold"]["E"]["tips_chg20"]=-1
+PROFILES["us_tips"]=TIPS_FACTORS
+MODELS.update({
+ "I_M":dict(dynamic=True,V=False,M=True,E=False,profit=False,loss=False,risk=False),
+ "I_V":dict(dynamic=True,V=True,M=False,E=False,profit=False,loss=False,risk=False),
+ "I_E":dict(dynamic=True,V=False,M=False,E=True,profit=False,loss=False,risk=False),
+ "I_R":dict(dynamic=True,V=False,M=False,E=False,profit=False,loss=False,risk=True),
+ "I_P":dict(dynamic=True,V=False,M=False,E=False,profit=True,loss=False,risk=False),
+})
+
+def bounded_weights(scores,lam=.25,base=None,bounds=None):
+    base=BASE if base is None else base
+    bounds=BOUNDS if bounds is None else bounds
+    raw=base*(1+lam*pd.Series(scores,index=base.index,dtype=float))
     if not (0<=lam<=.5) or not np.isfinite(raw).all() or (raw<=0).any():
         raise ValueError("bad weights/scores")
-    g=pd.Series({k:raw[[s for s in BASE.index if GROUP[s]==k]].sum() for k in BOUNDS})
+    g=pd.Series({k:raw[[s for s in base.index if GROUP[s]==k]].sum() for k in bounds})
+    normalized=raw/raw.sum()
+    if all(bounds[k][0]-1e-12<=g[k]/raw.sum()<=bounds[k][1]+1e-12 for k in g.index):
+        return normalized
     # Find common multiplier with clipping, then preserve within-group proportions.
     lo,hi=0.,10.
-    for _ in range(80):
+    for _ in range(48):
         mid=(lo+hi)/2
-        total=sum(np.clip(mid*g[k],*BOUNDS[k]) for k in g.index)
+        total=sum(np.clip(mid*g[k],*bounds[k]) for k in g.index)
         if total<1:lo=mid
         else:hi=mid
     result=raw.copy()
     for k in g.index:
-        idx=[s for s in BASE.index if GROUP[s]==k]
-        result.loc[idx]*=np.clip((lo+hi)/2*g[k],*BOUNDS[k])/g[k]
+        idx=[s for s in base.index if GROUP[s]==k]
+        result.loc[idx]*=np.clip((lo+hi)/2*g[k],*bounds[k])/g[k]
     if not np.isclose(result.sum(),1):raise ValueError("weight sum")
     return result
 
