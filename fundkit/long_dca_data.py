@@ -2,7 +2,7 @@
 from __future__ import annotations
 import numpy as np
 import pandas as pd
-from fundkit.long_dca_rules import CODES, FACTORS, STRESS, REP, percentile_score
+from fundkit.long_dca_rules import CODES, FACTORS, PROFILES, STRESS, REP, percentile_score
 
 def timestamp(series):
     # Explicit naive timestamps are interpreted as China local time.
@@ -55,7 +55,9 @@ def cutoff(day):
     return pd.Timestamp(day).tz_localize("Asia/Shanghai")+pd.Timedelta(hours=14,minutes=55)
 
 class Signals:
-    def __init__(self,n,f,rf):
+    def __init__(self,n,f,rf,profile='strict'):
+        self.profile=profile
+        self.factors=PROFILES[profile]
         self.nav={c:g.sort_values("date") for c,g in n.groupby("code")}
         self.f={} if f is None else {(k,x):g.sort_values(["obs","pub"]) for (k,x),g in f.groupby(["sleeve","factor"])}
         self.rf=rf
@@ -69,7 +71,14 @@ class Signals:
         if g.empty:return None
         # Monthly/quarterly observations may be carried to week-end only once published.
         # Staleness: 45d daily market series, 150d EPS series.
-        if t-g.obs.iloc[-1]>pd.Timedelta(days=150 if x=="eps_yoy" else 45):return None
+        monthly=x.startswith("us_market_")
+        if t-g.obs.iloc[-1]>pd.Timedelta(days=180 if monthly else (150 if x=="eps_yoy" else 45)):return None
+        if monthly:
+            # One actual observation per month, no weekly forward-fill padding.
+            m=g.assign(month=g.obs.dt.tz_localize(None).dt.to_period("M")).drop_duplicates("month",keep="last")
+            h=m.value.iloc[:-1].to_numpy()
+            if len(h)<24:return None
+            return float(direction*(2*((h<m.value.iloc[-1]).sum()+.5*(h==m.value.iloc[-1]).sum())/len(h)-1))
         # Sample weekly as-of values from distinct observation dates; never duplicate a
         # monthly vintage into 104 pretend independent observations.
         week=g.assign(week=g.obs.dt.tz_localize(None).dt.to_period("W")).drop_duplicates("week",keep="last")
@@ -84,19 +93,22 @@ class Signals:
         if key in self.cache:return self.cache[key]
         v={}
         for dim in ("V","E"):
-            vals=[self.macro_score(k,x,sgn,t) for x,sgn in FACTORS[k][dim].items()]
-            v[dim]=float(np.mean(vals)) if all(x is not None for x in vals) else None
+            vals=[self.macro_score(k,x,sgn,t) for x,sgn in self.factors[k][dim].items()]
+            v[dim]=float(np.mean(vals)) if vals and all(x is not None for x in vals) else None
         z=self.visible(REP[k],t)
         v["M"]=None
-        if self.rf is not None and len(z)>=253:
+        min_obs=253 if self.profile=="strict" else 127
+        if self.rf is not None and len(z)>=min_obs:
             rf=self.rf.loc[self.rf.pub<=t].set_index("date").rf_daily.sort_index()
             p=z.nav.to_numpy()
             signs=[]
             for h in (63,126,252):
+                if len(z)<=h:break
                 days=rf.loc[(rf.index>z.date.iloc[-h-1])&(rf.index<=z.date.iloc[-1])]
                 if len(days)<.90*h:break
                 signs.append(np.sign(p[-1]/p[-h-1]-np.prod(1+days.to_numpy())))
-            if len(signs)==3:v["M"]=float(np.mean(signs))
+            if len(signs)==3 or (self.profile!="strict" and len(signs)==2 and len(z)<253):v["M"]=float(np.mean(signs))
+            v["momentum_horizons"]=len(signs)
         self.cache[key]=v
         return v
     def stress(self,k,t):
