@@ -59,9 +59,11 @@ def xirr(flows,final,days):
     try:return float(brentq(f,-.999,100.))
     except ValueError:return None
 
-def replay(n,f,rf,calendar,start,end,model,budget=1500.,lam=.25,fee=.0005,caps=None):
+def replay(n,f,rf,calendar,start,end,model,budget=1500.,lam=.25,fee=.0005,caps=None,profile='strict',allocation='B',cap_mode='capped'):
     if model not in MODELS or budget<sum(FIXED.values()):raise ValueError("bad model or budget")
-    cfg=MODELS[model];sig=Signals(n,f,rf)
+    cfg=MODELS[model];sig=Signals(n,f,rf,profile)
+    base=strategic_base(allocation);bounds=scenario_bounds(base)
+    if cap_mode not in ('capped','uncapped','bond_spill'):raise ValueError('bad cap mode')
     if pd.Timestamp(start) not in calendar or pd.Timestamp(end) not in calendar:
         raise ValueError("DATA_BLOCKED requested start/end absent from trading calendar")
     days=calendar[(calendar>=pd.Timestamp(start))&(calendar<=pd.Timestamp(end))]
@@ -85,9 +87,10 @@ def replay(n,f,rf,calendar,start,end,model,budget=1500.,lam=.25,fee=.0005,caps=N
         for c,v in caps.items():
             if c not in cap or not np.isfinite(v) or v<0:raise ValueError("bad cap")
             cap[c]=float(v)
+    if cap_mode=='uncapped':cap={c:1e15 for c in CODES}
     ledger=Ledger();risk=RiskState();loss={k:LossState() for k in BASE.index}
     high={k:None for k in BASE.index};last_mark={};unit=1.;peak=1.;prev=0.
-    out=[];flows=[];miss_fills=0
+    out=[];flows=[];miss_fills=0;spill_total=0.;short_momentum_days=0
     decision_unit=1.;decision_peak=1.;previous_decision_value=None
     for i,d in enumerate(days):
         t=cutoff(d)
@@ -110,7 +113,10 @@ def replay(n,f,rf,calendar,start,end,model,budget=1500.,lam=.25,fee=.0005,caps=N
             need=cfg["V"] or cfg["M"] or cfg["E"]
             v=sig.weekly(k,t) if need else {}
             vals[k]=v
-            dims=[v.get(x) for x in ("V","M","E") if cfg[x]]
+            # A profile can intentionally omit a dimension, not fill missing observations.
+            dims=[v.get(x) for x in ("V","M","E") if cfg[x] and
+                  (x=="M" or sig.factors[k][x])]
+            if cfg["M"] and v.get("momentum_horizons")==2:short_momentum_days+=1
             if any(x is None for x in dims):raise ValueError(f"DATA_BLOCKED {model} {k} {d.date()} missing enabled dimension")
             scores[k]=float(np.mean(dims)) if dims else 0.
             z=visible[REP[k]];p=z.nav.to_numpy();stamp=z.date.iloc[-1]
@@ -123,10 +129,11 @@ def replay(n,f,rf,calendar,start,end,model,budget=1500.,lam=.25,fee=.0005,caps=N
             if cfg["loss"]:
                 stress=sig.stress(k,t)
                 if stress is None:raise ValueError(f"DATA_BLOCKED {model} {k} credit stress {d.date()}")
-                s=int(v["M"]<0)+int(min(v["E"],stress)<-.4)+int(dd[k]>theta[k])
+                macro=[x for x in (v.get("E"),stress) if x is not None]
+                s=int(v["M"]<0)+int(bool(macro) and min(macro)<-.4)+int(dd[k]>theta[k])
                 risk_score[k]=s;trigger[k]=loss[k].update(s,stamp)
                 scales[k]=(1.,1.,.5,0.)[s]
-        w=bounded_weights(scores,lam if cfg["dynamic"] else 0.)
+        w=bounded_weights(scores,lam if cfg["dynamic"] else 0.,base,bounds)
         if cfg["risk"]:
             for k in w.index:
                 if GROUP[k]!="bond":w[k]*=risk.multiplier
@@ -146,10 +153,10 @@ def replay(n,f,rf,calendar,start,end,model,budget=1500.,lam=.25,fee=.0005,caps=N
             if cfg["profit"]:
                 cost=sum(ledger.cost(c) for c in cs)
                 gain=pre[k]/cost-1 if cost>0 else 0.
-                if vals[k]["V"]<-.4 and vals[k]["M"]<=0 and gain>=rho and pre[k]>1.2*target:
+                if vals[k].get("V") is not None and vals[k].get("M") is not None and vals[k]["V"]<-.4 and vals[k]["M"]<=0 and gain>=rho and pre[k]>1.2*target:
                     if pre[k]-target>sell:sell=pre[k]-target;reason="profit"
                 group_value=sum(pre[x] for x in BASE.index if GROUP[x]==group)
-                excess=max(0.,group_value-BOUNDS[group][1]*total)*pre[k]/group_value
+                excess=max(0.,group_value-bounds[group][1]*total)*pre[k]/group_value
                 if excess>sell:sell=excess;reason="group_cap"
             if sell>1e-8:
                 before_qty=sum(ledger.qty(c) for c in cs)
@@ -172,19 +179,42 @@ def replay(n,f,rf,calendar,start,end,model,budget=1500.,lam=.25,fee=.0005,caps=N
         planned_cash=ledger.cash-planned.sum()
         usable=max(0.,planned_cash-max(0.,reserve*total-known_receivables))
         if not cfg["dynamic"]:usable=min(usable,max(0.,budget-planned.sum()))
-        capacity=[];pref=[]
+        capacity=[];pref=[];foreign_blocked=0.
         for k,(_,cs,*_) in SLEEVES.items():
             gap=max(0.,w[k]*total-post[k]-fixed_sleeve[k])
             if not cfg["dynamic"]:gap=max(0.,w[k]*budget-fixed_sleeve[k])
             room=sum(max(0.,cap[c]-planned[CODES.index(c)]) for c in cs)
-            capacity.append(min(gap,room) if k not in sold and scales[k]>0 else 0.)
-            pref.append(gap*scales[k])
-        extra=allocate(usable,capacity,pref)
+            eligible=k not in sold and scales[k]>0
+            capacity.append(min(gap,room) if eligible else 0.)
+            pref.append(gap if eligible else 0.)
+            if eligible and GROUP[k]=="foreign":
+                foreign_blocked+=max(0.,gap-room)
+        # Apply risk coefficient to the unconstrained intended subscription,
+        # rather than merely lowering its relative priority (which could still
+        # allocate 100% when it is the only eligible sleeve).
+        before_risk=allocate(usable,capacity,pref)
+        extra=before_risk*np.array([scales[k] for k in BASE.index])
+        residual=max(0.,usable-extra.sum())
+        safe_room=[max(0.,c-a) if scales[k]==1. else 0.
+                   for k,c,a in zip(BASE.index,capacity,extra)]
+        extra+=allocate(residual,safe_room,pref)
         for k,buy in zip(BASE.index,extra):
             cs=SLEEVES[k][1]
             room=[max(0.,cap[c]-planned[CODES.index(c)]) for c in cs]
             proportions=[FIXED.get(c,1) for c in cs]
             for c,amount in zip(cs,allocate(float(buy),room,proportions)):planned[CODES.index(c)]+=amount
+        # Explicit cap-spill scenario only: idle money attributable to the
+        # foreign cap is placed in the policy-bank/short-bond sleeves. Keep the
+        # portfolio risk cash reserve untouched and never buy a sold/risk-off sleeve.
+        if cap_mode=="bond_spill":
+            amount=min(max(0.,usable-extra.sum()),foreign_blocked)
+            ks=["policy","short"]
+            cs=[SLEEVES[k][1][0] for k in ks]
+            room=[max(0.,cap[c]-planned[CODES.index(c)]) if k not in sold and scales[k]==1. else 0.
+                  for k,c in zip(ks,cs)]
+            spill=allocate(amount,room,[base[k] for k in ks])
+            for c,x in zip(cs,spill):planned[CODES.index(c)]+=x
+            spill_total+=float(spill.sum())
         for c,b in zip(CODES,planned):
             if b<=1e-8:continue
             p=actual.at[d,c]
@@ -200,7 +230,7 @@ def replay(n,f,rf,calendar,start,end,model,budget=1500.,lam=.25,fee=.0005,caps=N
     frame=pd.DataFrame(out)
     years=(days[-1]-days[0]).days/365.2425
     r=float(unit**(1/years)-1);mdd=float(frame.drawdown.max())
-    summary=dict(model=model,start=str(days[0].date()),end=str(days[-1].date()),days=len(days),
+    summary=dict(model=model,profile=profile,allocation=allocation,cap_mode=cap_mode,spill_planned=spill_total,short_momentum_sleeve_days=short_momentum_days,start=str(days[0].date()),end=str(days[-1].date()),days=len(days),
         budget=budget,lam=lam,principal=float(sum(flows)),value=prev,profit=prev-sum(flows),
         twr_cagr=r,xirr=xirr(flows,prev,days),mdd=mdd,calmar=r/mdd if mdd>0 else None,
         fees=ledger.fees,sells=sum(x[2]=="SELL" for x in ledger.trades),buys=sum(x[2]=="BUY" for x in ledger.trades),
