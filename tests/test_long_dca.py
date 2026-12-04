@@ -16,6 +16,18 @@ class RulesTest(unittest.TestCase):
             for g,(lo,hi) in BOUNDS.items():
                 x=sum(w[k] for k in w.index if GROUP[k]==g)
                 self.assertTrue(lo-1e-9<=x<=hi+1e-9)
+    def test_profiles_and_strategic_allocations(self):
+        for name,amounts in STRATEGIC.items():
+            w=strategic_base(name)
+            self.assertAlmostEqual(w.sum(),1.)
+            self.assertAlmostEqual(w["csi"],amounts[1])
+            self.assertAlmostEqual(sum(w[k] for k in w.index if GROUP[k]=="foreign"),amounts[3])
+            self.assertAlmostEqual(sum(w[k] for k in w.index if GROUP[k]=="bond"),amounts[0])
+            np.testing.assert_allclose(bounded_weights({k:0 for k in w.index},0,w,scenario_bounds(w)),w)
+        self.assertEqual(CORE_FACTORS["csi"]["V"],{"erp":1})
+        self.assertEqual(CORE_FACTORS["nasdaq"]["V"],{})
+        self.assertEqual(US_PROXY_FACTORS["spew"]["V"],{"us_market_pe":-1})
+        self.assertNotIn("real_yield",CORE_FACTORS["gold"]["V"])
     def test_waterfill(self):
         a=allocate(100,[10,100,0],[1,1,1])
         np.testing.assert_allclose(a,[10,90,0])
@@ -75,6 +87,13 @@ class RulesTest(unittest.TestCase):
             self.assertTrue((w.cash>=-1e-6).all())
             self.assertTrue(np.isfinite(w.unit).all())
             self.assertTrue((tr.loc[tr.side=="BUY"].groupby(["date","code"]).amount.sum()>=0).all())
+        for model in ("M2","M4","M8","I_M","I_E"):
+            summary,w,tr=replay(nav,f,rf,days,"2025-02-10","2025-02-21",model,budget=1500,profile="core")
+            self.assertGreater(summary["value"],0)
+        for mode in ("uncapped","bond_spill"):
+            summary,w,tr=replay(nav,None,rf,days,"2025-02-10","2025-02-21","M0",
+                                budget=1500,profile="core",allocation="B",cap_mode=mode)
+            self.assertLess(w.cash.iloc[-1],1)
         with self.assertRaisesRegex(ValueError,"DATA_BLOCKED"):
             replay(nav,None,rf,days,"2025-02-10","2025-02-21","M2")
 if __name__=="__main__":unittest.main()
