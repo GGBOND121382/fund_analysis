@@ -1,0 +1,12 @@
+{
+ "issues": {},
+ "blocked_factors": {
+  "csi/active1-4": "pb 无诚实可得的历史来源(乐咕安全验证阻断, 中证官方仅PE)",
+  "nasdaq": "pe 与 eps_yoy 无可得历史来源(danjuan历史需登录, multpl/FRED网络不可达)",
+  "sp500": "erp/eps_yoy 同上(S&P官方xls 403)",
+  "spew": "标普500等权 PE/EPS 历史无公开来源(不得用市值加权口径替代)"
+ },
+ "resolved": {
+  "usd_chg20": "eastmoney secid 100.UDI 美元指数（重试成功，2064行 2019-01起）"
+ }
+}
