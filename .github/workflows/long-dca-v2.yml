@@ -1,0 +1,58 @@
+name: Long DCA v2 actual-cache replay
+on:
+  workflow_dispatch:
+  push:
+    branches: [codex/fund-analysis-all-fund-ranking-20261114]
+    paths: ['.github/workflows/long-dca-v2.yml']
+jobs:
+  core:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        start: ['2024-04-15','2025-01-02','2026-01-05']
+        task: [core, allocations]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: pip install numpy pandas scipy
+      - name: Replay actual published NAV cache
+        env:
+          START: ${{ matrix.start }}
+          TASK: ${{ matrix.task }}
+        run: |
+          if [ "$TASK" = core ]; then
+            python -m unittest discover -s tests -p test_long_dca.py -v
+            python scripts/run_long_dca.py --allow-proxy --profile core --starts "$START" --end 2026-11-27 --models M0 M1 M2 M3 M4 M5 M6 M7 M8 I_M I_V I_E I_P I_R --output "reports/long_dca_v2/$TASK"
+          else
+            python scripts/run_long_dca.py --allow-proxy --profile core --starts "$START" --end 2026-11-27 --models M0 --allocations A B C D E F --cap-modes capped uncapped bond_spill --output "reports/long_dca_v2/$TASK"
+          fi
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: ${{ matrix.task }}-${{ matrix.start }}
+          path: reports/long_dca_v2
+  overseas:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: pip install numpy pandas scipy requests lxml
+      - name: Collect actual additional observations
+        run: python scripts/augment_long_dca_factors.py
+      - name: Replay explicitly labelled US proxy
+        run: |
+          python scripts/run_long_dca.py --allow-proxy --profile us_proxy --factor-file factors_augmented.csv --starts 2024-04-15 2025-01-02 2026-01-05 --end 2026-11-27 --models M2 M4 M7 M8 --output reports/long_dca_v2/us_proxy || test $? -eq 2
+          python scripts/run_long_dca.py --allow-proxy --profile us_tips --factor-file factors_augmented.csv --starts 2024-04-15 2025-01-02 2026-01-05 --end 2026-11-27 --models M4 M8 --output reports/long_dca_v2/us_tips || test $? -eq 2
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: overseas-proxy
+          path: |
+            reports/long_dca_v2
+            data/long_dca/factors_augmented.csv
+            data/long_dca/factors_augmented.coverage.json
