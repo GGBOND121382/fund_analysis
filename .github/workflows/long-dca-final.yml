@@ -1,0 +1,50 @@
+name: Long DCA final 18 comparisons
+on:
+  workflow_dispatch:
+  push:
+    branches: [codex/fund-analysis-all-fund-ranking-20261114]
+    paths: ['.github/workflows/long-dca-final.yml']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  final:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        start: ['2024-04-15','2025-01-02','2026-01-05']
+        allocation: [B,D,F]
+        model: [M2,M4]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: actions/download-artifact@v4
+        with:
+          name: overseas-proxy
+          run-id: 47366398460
+          github-token: ${{ github.token }}
+          path: prior-overseas
+      - name: Restore exact prior factor cache
+        run: |
+          set -eu
+          p="$(find prior-overseas -name factors_augmented.csv -type f)"
+          test -n "$p"
+          cp "$p" data/long_dca/factors_augmented.csv
+          sha256sum data/long_dca/factors_augmented.csv
+      - run: pip install numpy pandas scipy
+      - name: Final comparison
+        env:
+          START: ${{ matrix.start }}
+          ALLOCATION: ${{ matrix.allocation }}
+          MODEL: ${{ matrix.model }}
+        run: |
+          python scripts/run_long_dca.py --allow-proxy --profile us_proxy --factor-file factors_augmented.csv --starts "$START" --end 2026-11-27 --models "$MODEL" --allocations "$ALLOCATION" --cap-modes bond_spill --output reports/long_dca_final
+          python -c "import pandas as pd; d=pd.read_csv('reports/long_dca_final/summary.csv'); assert len(d)==1 and d.status.iloc[0]=='OK'"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: final-${{ matrix.start }}-${{ matrix.allocation }}-${{ matrix.model }}
+          path: reports/long_dca_final
