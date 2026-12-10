@@ -28,6 +28,30 @@ class RulesTest(unittest.TestCase):
         self.assertEqual(CORE_FACTORS["nasdaq"]["V"],{})
         self.assertEqual(US_PROXY_FACTORS["spew"]["V"],{"us_market_pe":-1})
         self.assertNotIn("real_yield",CORE_FACTORS["gold"]["V"])
+    def test_protected_budget_and_risk(self):
+        for budget in (1000,1250,1500,1750,2000):
+            w=protected_base(budget)
+            self.assertAlmostEqual(w.sum(),1)
+            self.assertAlmostEqual(sum(w[k] for k in PROTECTED)*budget,305)
+            self.assertAlmostEqual(sum(w[k] for k in NEW_SLEEVES if GROUP[k]=="china"),.30)
+            scores={k:(1 if GROUP[k]=="china" else -1) for k in BASE.index}
+            adjusted=protected_weights(w,scores)
+            self.assertAlmostEqual(adjusted.sum(),1.)
+            for k in PROTECTED:self.assertAlmostEqual(w[k],adjusted[k])
+        self.assertEqual(protected_subscription("000218",1000,1,False),100)
+        self.assertEqual(protected_subscription("000218",1000,.5,False),50)
+        self.assertEqual(protected_subscription("000218",1000,0,False),0)
+        self.assertEqual(protected_subscription("000218",30,1,False),30)
+        self.assertEqual(protected_subscription("000218",1000,1,True),0)
+        l=ProtectedLossState()
+        l.update(2,1);self.assertEqual(l.scale,.5)
+        for i in range(2,7):trigger=l.update(3,i)
+        self.assertTrue(trigger);self.assertEqual(l.scale,0)
+        for i in range(7,16):l.update(1,i)
+        self.assertEqual(l.scale,0)
+        l.update(1,16);self.assertEqual(l.scale,1)
+        self.assertTrue(profit_signal({"E":-.8,"M":-1,"V":None},.2,.15,130,100,.15,.08))
+        self.assertFalse(profit_signal({"E":-.8,"M":-1,"V":None},.2,.15,130,100,.01,.08))
     def test_waterfill(self):
         a=allocate(100,[10,100,0],[1,1,1])
         np.testing.assert_allclose(a,[10,90,0])
@@ -80,7 +104,7 @@ class RulesTest(unittest.TestCase):
         z=s.macro_score("csi","erp",1,t)
         f.loc[f.pub>t,"value"]=1e20
         self.assertEqual(z,Signals(nav,f,rf).macro_score("csi","erp",1,t))
-        for model in MODELS:
+        for model in (m for m in MODELS if m not in R_MODELS):
             summary,w,tr=replay(nav,f,rf,days,"2025-02-10","2025-02-21",model,budget=1500)
             self.assertEqual(summary["principal"],15000)
             self.assertGreater(summary["value"],0)
@@ -94,6 +118,24 @@ class RulesTest(unittest.TestCase):
             summary,w,tr=replay(nav,None,rf,days,"2025-02-10","2025-02-21","M0",
                                 budget=1500,profile="core",allocation="B",cap_mode=mode)
             self.assertLess(w.cash.iloc[-1],1)
+        for model in R_MODELS:
+            summary,w,tr=replay(nav,f,rf,days,"2025-02-10","2025-02-21",model,budget=1000,
+                                profile="core",allocation="F",cap_mode="bond_spill")
+            self.assertEqual(summary["principal"],10000)
+            self.assertLessEqual(summary["max_daily_purchase"],1000+1e-6)
+            self.assertEqual(summary["protected_override_orders"],0)
+            self.assertEqual(summary["protected_normal_orders"],90)
+            self.assertTrue((w.cash>=-1e-6).all())
+            for c,b in FIXED.items():
+                q=tr.loc[(tr.code==c)&(tr.side=="BUY")]
+                self.assertEqual(len(q),10)
+                np.testing.assert_allclose(q.amount,b)
+            self.assertLessEqual(tr.loc[tr.side=="BUY"].groupby("date").amount.sum().max(),1000+1e-6)
+        summary,w,tr=replay(nav,None,rf,days,"2025-02-10","2025-02-21","R0",budget=1000,
+                            caps={"000218":30.,"002849":20.},profile="core",allocation="F",cap_mode="bond_spill")
+        self.assertEqual(summary["protected_cap_orders"],10)
+        self.assertLessEqual(tr.loc[tr.code=="000218"].amount.max(),30)
+        self.assertLessEqual(tr.loc[tr.code=="002849"].amount.max(),20)
         with self.assertRaisesRegex(ValueError,"DATA_BLOCKED"):
             replay(nav,None,rf,days,"2025-02-10","2025-02-21","M2")
 if __name__=="__main__":unittest.main()
