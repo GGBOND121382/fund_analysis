@@ -62,7 +62,11 @@ def xirr(flows,final,days):
 def replay(n,f,rf,calendar,start,end,model,budget=1500.,lam=.25,fee=.0005,caps=None,profile='strict',allocation='B',cap_mode='capped'):
     if model not in MODELS or budget<sum(FIXED.values()):raise ValueError("bad model or budget")
     cfg=MODELS[model];sig=Signals(n,f,rf,profile)
-    base=strategic_base(allocation);bounds=scenario_bounds(base)
+    protected=model in R_MODELS
+    if protected and (allocation!="F" or cap_mode=="uncapped"):
+        raise ValueError("R-series requires allocation F and a capped scenario")
+    base=protected_base(budget) if protected else strategic_base(allocation)
+    bounds=scenario_bounds(base)
     if cap_mode not in ('capped','uncapped','bond_spill'):raise ValueError('bad cap mode')
     if pd.Timestamp(start) not in calendar or pd.Timestamp(end) not in calendar:
         raise ValueError("DATA_BLOCKED requested start/end absent from trading calendar")
@@ -83,15 +87,20 @@ def replay(n,f,rf,calendar,start,end,model,budget=1500.,lam=.25,fee=.0005,caps=N
     # Historical cap scenario: existing QDII daily amounts are conservative assumed caps,
     # not claimed PIT facts. User-supplied dated caps can be injected later.
     cap={c:float(FIXED[c]) if GROUP[CODE_TO_SLEEVE[c]]=="foreign" else 1e15 for c in CODES}
+    if protected:cap.update(REPORTED_DOMESTIC_CAPS)
     if caps:
         for c,v in caps.items():
             if c not in cap or not np.isfinite(v) or v<0:raise ValueError("bad cap")
             cap[c]=float(v)
     if cap_mode=='uncapped':cap={c:1e15 for c in CODES}
-    ledger=Ledger();risk=RiskState();loss={k:LossState() for k in BASE.index}
+    ledger=Ledger();risk=RiskState();loss={k:(ProtectedLossState() if protected else LossState()) for k in BASE.index}
     high={k:None for k in BASE.index};last_mark={};unit=1.;peak=1.;prev=0.
     out=[];flows=[];miss_fills=0;spill_total=0.;short_momentum_days=0
     decision_unit=1.;decision_peak=1.;previous_decision_value=None
+    protected_normal_orders=0;protected_override_orders=0
+    protected_cap_orders=0;protected_skipped_nav=0
+    profit_sales=0;loss_sales=0;portfolio_sales=0;group_sales=0
+    max_daily_purchase=0.
     for i,d in enumerate(days):
         t=cutoff(d)
         visible={c:sig.visible(c,t) for c in CODES}
@@ -132,8 +141,9 @@ def replay(n,f,rf,calendar,start,end,model,budget=1500.,lam=.25,fee=.0005,caps=N
                 macro=[x for x in (v.get("E"),stress) if x is not None]
                 s=int(v["M"]<0)+int(bool(macro) and min(macro)<-.4)+int(dd[k]>theta[k])
                 risk_score[k]=s;trigger[k]=loss[k].update(s,stamp)
-                scales[k]=(1.,1.,.5,0.)[s]
-        w=bounded_weights(scores,lam if cfg["dynamic"] else 0.,base,bounds)
+                scales[k]=loss[k].scale if protected else (1.,1.,.5,0.)[s]
+        w=(protected_weights(base,scores,lam if cfg["dynamic"] else 0.) if protected
+           else bounded_weights(scores,lam if cfg["dynamic"] else 0.,base,bounds))
         if cfg["risk"]:
             for k in w.index:
                 if GROUP[k]!="bond":w[k]*=risk.multiplier
@@ -148,12 +158,13 @@ def replay(n,f,rf,calendar,start,end,model,budget=1500.,lam=.25,fee=.0005,caps=N
             sell=0.;reason=""
             if cfg["risk"] and risk.level and group!="bond":
                 sell=max(0.,pre[k]-target);reason="portfolio_risk"
-            if cfg["loss"] and trigger[k] and (k.startswith("active") or k in ("short","pure")):
+            if cfg["loss"] and trigger[k] and (protected or k.startswith("active") or k in ("short","pure")):
                 if .25*pre[k]>sell:sell=.25*pre[k];reason="loss"
             if cfg["profit"]:
                 cost=sum(ledger.cost(c) for c in cs)
                 gain=pre[k]/cost-1 if cost>0 else 0.
-                if vals[k].get("V") is not None and vals[k].get("M") is not None and vals[k]["V"]<-.4 and vals[k]["M"]<=0 and gain>=rho and pre[k]>1.2*target:
+                if (profit_signal(vals[k],gain,rho,pre[k],target,dd[k],theta[k]) if protected else
+                    (vals[k].get("V") is not None and vals[k].get("M") is not None and vals[k]["V"]<-.4 and vals[k]["M"]<=0 and gain>=rho and pre[k]>1.2*target)):
                     if pre[k]-target>sell:sell=pre[k]-target;reason="profit"
                 group_value=sum(pre[x] for x in BASE.index if GROUP[x]==group)
                 excess=max(0.,group_value-bounds[group][1]*total)*pre[k]/group_value
@@ -171,54 +182,124 @@ def replay(n,f,rf,calendar,start,end,model,budget=1500.,lam=.25,fee=.0005,caps=N
         # Fixed subscriptions are preserved within 1500, except same-sleeve sale
         # or M8 risk override. No purchase uses unsettled sale proceeds.
         post=sleeve_values(ledger,price,known_dates)
-        fixed={c:min(float(v),cap[c]) for c,v in FIXED.items()
-               if CODE_TO_SLEEVE[c] not in sold and not (cfg["risk"] and risk.level and GROUP[CODE_TO_SLEEVE[c]]!="bond" and post[CODE_TO_SLEEVE[c]]>=w[CODE_TO_SLEEVE[c]]*total)}
-        planned=np.array([fixed.get(c,0.) for c in CODES])
-        if planned.sum()>ledger.cash:planned*=ledger.cash/planned.sum()
-        fixed_sleeve=pd.Series({k:sum(planned[CODES.index(c)] for c in cs) for k,(_,cs,*_) in SLEEVES.items()})
-        planned_cash=ledger.cash-planned.sum()
-        usable=max(0.,planned_cash-max(0.,reserve*total-known_receivables))
-        if not cfg["dynamic"]:usable=min(usable,max(0.,budget-planned.sum()))
-        capacity=[];pref=[];foreign_blocked=0.
-        for k,(_,cs,*_) in SLEEVES.items():
-            gap=max(0.,w[k]*total-post[k]-fixed_sleeve[k])
-            if not cfg["dynamic"]:gap=max(0.,w[k]*budget-fixed_sleeve[k])
-            room=sum(max(0.,cap[c]-planned[CODES.index(c)]) for c in cs)
-            eligible=k not in sold and scales[k]>0
-            capacity.append(min(gap,room) if eligible else 0.)
-            pref.append(gap if eligible else 0.)
-            if eligible and GROUP[k]=="foreign":
-                foreign_blocked+=max(0.,gap-room)
-        # Apply risk coefficient to the unconstrained intended subscription,
-        # rather than merely lowering its relative priority (which could still
-        # allocate 100% when it is the only eligible sleeve).
-        before_risk=allocate(usable,capacity,pref)
-        extra=before_risk*np.array([scales[k] for k in BASE.index])
-        residual=max(0.,usable-extra.sum())
-        safe_room=[max(0.,c-a) if scales[k]==1. else 0.
-                   for k,c,a in zip(BASE.index,capacity,extra)]
-        extra+=allocate(residual,safe_room,pref)
-        for k,buy in zip(BASE.index,extra):
-            cs=SLEEVES[k][1]
-            room=[max(0.,cap[c]-planned[CODES.index(c)]) for c in cs]
-            proportions=[FIXED.get(c,1) for c in cs]
-            for c,amount in zip(cs,allocate(float(buy),room,proportions)):planned[CODES.index(c)]+=amount
-        # Explicit cap-spill scenario only: idle money attributable to the
-        # foreign cap is placed in the policy-bank/short-bond sleeves. Keep the
-        # portfolio risk cash reserve untouched and never buy a sold/risk-off sleeve.
-        if cap_mode=="bond_spill":
-            amount=min(max(0.,usable-extra.sum()),foreign_blocked)
-            ks=["policy","short"]
-            cs=[SLEEVES[k][1][0] for k in ks]
-            room=[max(0.,cap[c]-planned[CODES.index(c)]) if k not in sold and scales[k]==1. else 0.
-                  for k,c in zip(ks,cs)]
-            spill=allocate(amount,room,[base[k] for k in ks])
-            for c,x in zip(cs,spill):planned[CODES.index(c)]+=x
-            spill_total+=float(spill.sum())
+        if protected:
+            # Normal protected amounts are exact; only explicit risk/sale/cap
+            # exceptions may reduce them. No tactical extra buys in those sleeves.
+            planned=np.zeros(len(CODES))
+            reserve_cash=max(0.,reserve*total-ledger.receivables(known_dates))
+            cash_limit=min(budget,max(0.,ledger.cash-reserve_cash))
+            cap_blocked=0.
+            for c,v in FIXED.items():
+                k=CODE_TO_SLEEVE[c]
+                mult=risk.multiplier if cfg["risk"] and risk.level and GROUP[k]!="bond" else 1.
+                gap=max(0.,w[k]*total-post[k]) if mult<1. else np.inf
+                # Allocate the sleeve's remaining risk target proportionally
+                # across its constituent funds so five QDII funds cannot each
+                # consume the full sleeve headroom.
+                if np.isfinite(gap):
+                    gap*=v/sum(FIXED[j] for j in SLEEVES[k][1])
+                intended=protected_subscription(c,np.inf,scales[k],k in sold,mult,gap)
+                amount=min(intended,cap[c])
+                cap_blocked+=max(0.,intended-amount)
+                planned[CODES.index(c)]=amount
+            # If the portfolio reserve binds, risk-control overrides are explicit.
+            if planned.sum()>cash_limit:
+                planned*=cash_limit/planned.sum()
+            for c,v in FIXED.items():
+                k=CODE_TO_SLEEVE[c];amount=planned[CODES.index(c)]
+                if np.isclose(amount,v,atol=1e-7):protected_normal_orders+=1
+                elif k in sold or scales[k]<1 or (cfg["risk"] and risk.level):
+                    protected_override_orders+=1
+                elif cap[c]<v:protected_cap_orders+=1
+                else:raise ValueError("PROTECTED_PLAN_DRIFT "+c)
+            # Risk-paused funds remain cash. Only cap-constrained fixed orders
+            # can transfer their unspent normal budget to defensive funds.
+            fixed_cap_blocked=cap_blocked
+            pool=min(max(0.,cash_limit-planned.sum()),
+                     max(0.,budget-sum(FIXED.values())))
+            gap=[];room=[];eligible=[]
+            for k in NEW_SLEEVES:
+                c=SLEEVES[k][1][0]
+                target=max(0.,w[k]*total-post[k]) if cfg["dynamic"] else w[k]*budget
+                gap.append(target);room.append(cap[c])
+                eligible.append(k not in sold and scales[k]>0)
+            gap=np.array(gap);room=np.array(room);eligible=np.array(eligible)
+            capacity=np.where(eligible,np.minimum(gap,room),0.)
+            normal=allocate(pool,capacity,gap)
+            extra=normal*np.array([scales[k] for k in NEW_SLEEVES])
+            # Reallocate only genuine cap shortfall, not risk-withheld money.
+            # Difference in fully eligible allocations measures the cap-caused
+            # unallocated amount. Do not spill money withheld by risk scaling.
+            no_caps=allocate(pool,np.where(eligible,gap,0.),gap)
+            cap_blocked=max(0.,float(no_caps.sum()-normal.sum()))
+            for k,x in zip(NEW_SLEEVES,extra):
+                planned[CODES.index(SLEEVES[k][1][0])]+=x
+            if cap_mode=="bond_spill":
+                amount=min(max(0.,cash_limit-planned.sum()),fixed_cap_blocked+cap_blocked)
+                ks=["policy","short"];cs=[SLEEVES[k][1][0] for k in ks]
+                room=[max(0.,cap[c]-planned[CODES.index(c)]) if k not in sold and scales[k]==1. else 0.
+                      for k,c in zip(ks,cs)]
+                spill=allocate(amount,room,[2.,1.])
+                for c,x in zip(cs,spill):planned[CODES.index(c)]+=x
+                spill_total+=float(spill.sum())
+            if planned.sum()>budget+1e-6:raise ValueError("daily subscription budget exceeded")
+            if any(planned[j]>cap[c]+1e-7 for j,c in enumerate(CODES)):
+                raise ValueError("daily subscription cap exceeded")
+            if any(planned[j]>1e-7 and CODE_TO_SLEEVE[c] in sold for j,c in enumerate(CODES)):
+                raise ValueError("same sleeve buy/sell")
+            max_daily_purchase=max(max_daily_purchase,float(planned.sum()))
+        else:
+            fixed={c:min(float(v),cap[c]) for c,v in FIXED.items()
+                   if CODE_TO_SLEEVE[c] not in sold and not (cfg["risk"] and risk.level and GROUP[CODE_TO_SLEEVE[c]]!="bond" and post[CODE_TO_SLEEVE[c]]>=w[CODE_TO_SLEEVE[c]]*total)}
+            planned=np.array([fixed.get(c,0.) for c in CODES])
+            if planned.sum()>ledger.cash:planned*=ledger.cash/planned.sum()
+            fixed_sleeve=pd.Series({k:sum(planned[CODES.index(c)] for c in cs) for k,(_,cs,*_) in SLEEVES.items()})
+            planned_cash=ledger.cash-planned.sum()
+            usable=max(0.,planned_cash-max(0.,reserve*total-known_receivables))
+            if not cfg["dynamic"]:usable=min(usable,max(0.,budget-planned.sum()))
+            capacity=[];pref=[];foreign_blocked=0.
+            for k,(_,cs,*_) in SLEEVES.items():
+                gap=max(0.,w[k]*total-post[k]-fixed_sleeve[k])
+                if not cfg["dynamic"]:gap=max(0.,w[k]*budget-fixed_sleeve[k])
+                room=sum(max(0.,cap[c]-planned[CODES.index(c)]) for c in cs)
+                eligible=k not in sold and scales[k]>0
+                capacity.append(min(gap,room) if eligible else 0.)
+                pref.append(gap if eligible else 0.)
+                if eligible and GROUP[k]=="foreign":
+                    foreign_blocked+=max(0.,gap-room)
+            # Apply risk coefficient to the unconstrained intended subscription,
+            # rather than merely lowering its relative priority (which could still
+            # allocate 100% when it is the only eligible sleeve).
+            before_risk=allocate(usable,capacity,pref)
+            extra=before_risk*np.array([scales[k] for k in BASE.index])
+            residual=max(0.,usable-extra.sum())
+            safe_room=[max(0.,c-a) if scales[k]==1. else 0.
+                       for k,c,a in zip(BASE.index,capacity,extra)]
+            extra+=allocate(residual,safe_room,pref)
+            for k,buy in zip(BASE.index,extra):
+                cs=SLEEVES[k][1]
+                room=[max(0.,cap[c]-planned[CODES.index(c)]) for c in cs]
+                proportions=[FIXED.get(c,1) for c in cs]
+                for c,amount in zip(cs,allocate(float(buy),room,proportions)):planned[CODES.index(c)]+=amount
+            # Explicit cap-spill scenario only: idle money attributable to the
+            # foreign cap is placed in the policy-bank/short-bond sleeves. Keep the
+            # portfolio risk cash reserve untouched and never buy a sold/risk-off sleeve.
+            if cap_mode=="bond_spill":
+                amount=min(max(0.,usable-extra.sum()),foreign_blocked)
+                ks=["policy","short"]
+                cs=[SLEEVES[k][1][0] for k in ks]
+                room=[max(0.,cap[c]-planned[CODES.index(c)]) if k not in sold and scales[k]==1. else 0.
+                      for k,c in zip(ks,cs)]
+                spill=allocate(amount,room,[base[k] for k in ks])
+                for c,x in zip(cs,spill):planned[CODES.index(c)]+=x
+                spill_total+=float(spill.sum())
         for c,b in zip(CODES,planned):
             if b<=1e-8:continue
             p=actual.at[d,c]
-            if not np.isfinite(p):miss_fills+=1;continue
+            if not np.isfinite(p):
+                miss_fills+=1
+                if protected and c in FIXED:protected_skipped_nav+=1
+                continue
             ledger.buy(c,float(b),float(p),i,d,fee)
         final=sleeve_values(ledger,marks.loc[d])
         value=float(final.sum()+ledger.cash+ledger.receivables())
@@ -226,7 +307,9 @@ def replay(n,f,rf,calendar,start,end,model,budget=1500.,lam=.25,fee=.0005,caps=N
         unit*=value/(prev+budget);peak=max(peak,unit);prev=value
         out.append(dict(date=d,value=value,unit=unit,drawdown=1-unit/peak,cash=ledger.cash,
                         receivables=ledger.receivables(),risk_level=risk.level,decision_drawdown=equity_dd,fees=ledger.fees,
-                        **{"weight_"+k:float(final[k]/value) for k in BASE.index}))
+                        **{"weight_"+k:float(final[k]/value) for k in BASE.index},
+                        **({"risk_score_"+k:risk_score.get(k,0) for k in BASE.index} if protected else {}),
+                        **({"buy_scale_"+k:scales[k] for k in BASE.index} if protected else {})))
     frame=pd.DataFrame(out)
     years=(days[-1]-days[0]).days/365.2425
     r=float(unit**(1/years)-1);mdd=float(frame.drawdown.max())
@@ -237,4 +320,14 @@ def replay(n,f,rf,calendar,start,end,model,budget=1500.,lam=.25,fee=.0005,caps=N
         turnover=sum(x[3] for x in ledger.trades if x[2]=="SELL")/float(frame.value.mean())/years,
         mean_cash_share=float(((frame.cash+frame.receivables)/frame.value).mean()),
         missing_nav_order_cancellations=miss_fills)
+    if protected:
+        summary.update(protected_normal_orders=protected_normal_orders,
+            protected_override_orders=protected_override_orders,
+            protected_cap_orders=protected_cap_orders,protected_skipped_nav=protected_skipped_nav,
+            max_daily_purchase=max_daily_purchase,
+            baseline_amounts={k:float(base[k]*budget) for k in base.index},
+            final_weights={k:float(frame["weight_"+k].iloc[-1]) for k in BASE.index},
+            sale_reasons={reason:sum(x[2]=="SELL" and x[5]==reason for x in ledger.trades)
+                          for reason in ("profit","loss","portfolio_risk","group_cap")},
+            risk_days=int((frame.risk_level>0).sum()))
     return summary,frame,pd.DataFrame(ledger.trades,columns=["date","code","side","amount","fee","reason"])
