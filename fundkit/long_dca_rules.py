@@ -181,3 +181,76 @@ class LossState:
         if self.good>=10:self.latched=False
         if self.bad>=5 and not self.latched:self.latched=True;return True
         return False
+
+
+# R-series: preserve the user's normal subscription amounts; only new money
+# is dynamically allocated. All sleeves remain eligible for risk management.
+PROTECTED=frozenset(CODE_TO_SLEEVE[c] for c in FIXED)
+NEW_SLEEVES=tuple(k for k in BASE.index if k not in PROTECTED)
+R_MODELS={
+    f"R{i}":dict(dynamic=i>0,V=i>0,M=i>0,E=i>0,
+                  profit=i in (2,4,5),loss=i in (3,4,5),risk=i==5)
+    for i in range(6)
+}
+MODELS.update(R_MODELS)
+# Reported channel limit from the 2026-11-30 snapshot; other domestic caps
+# are unknown unless supplied by caps.json. These are static replay scenarios.
+REPORTED_DOMESTIC_CAPS={"002849":1000.}
+
+def protected_base(budget):
+    """Feasible normal-flow target: keep 305; active 30%, pure 10%;
+    route the remaining planned contribution to policy/short bonds 2:1.
+    This changes with budget and is not an independently optimized weight."""
+    if not np.isfinite(budget) or budget<1000:raise ValueError("R-series budget must be >=1000")
+    w=strategic_base("F")
+    for k in PROTECTED:
+        w[k]=sum(FIXED[c] for c in SLEEVES[k][1])/budget
+    rest=1-w.drop(["policy","short"]).sum()
+    if rest<0:raise ValueError("infeasible protected allocation")
+    w["policy"]=rest*2/3;w["short"]=rest/3
+    return w
+
+def protected_weights(base,scores,lam=.25):
+    """Tactical redistribution only inside the seven new sleeves."""
+    if not 0<=lam<=.5:raise ValueError("bad lambda")
+    w=base.copy()
+    a=list(k for k in NEW_SLEEVES if GROUP[k]=="china")
+    b=list(k for k in NEW_SLEEVES if GROUP[k]=="bond")
+    raw=base.loc[a+b]*(1+lam*pd.Series(scores,index=base.index).loc[a+b])
+    if not np.isfinite(raw).all() or (raw<=0).any():raise ValueError("bad score")
+    total=base.loc[a+b].sum()
+    # Same +/-10pp category band as the previous F comparison, around
+    # the feasible contribution base; both protected target and sums fixed.
+    active=float(np.clip(total*raw.loc[a].sum()/raw.sum(),
+                         max(0.,base.loc[a].sum()-.10),
+                         min(total,base.loc[a].sum()+.10)))
+    w.loc[a]=active*raw.loc[a]/raw.loc[a].sum()
+    w.loc[b]=(total-active)*raw.loc[b]/raw.loc[b].sum()
+    return w
+
+class ProtectedLossState(LossState):
+    """Pause/reduce immediately; restore after ten fresh low-risk marks."""
+    def __init__(self):
+        super().__init__();self.severity=0
+    def update(self,score,mark):
+        if mark==self.last:return False
+        trigger=super().update(score,mark)
+        if score is None:return trigger
+        if score>=2:self.severity=max(self.severity,score)
+        elif self.good>=10:self.severity=0
+        return trigger
+    @property
+    def scale(self):return 0. if self.severity==3 else .5 if self.severity==2 else 1.
+
+def profit_signal(v,gain,rho,value,target,drawdown,theta):
+    """Gold has no validated V in us_proxy: use adverse macro AND drawdown.
+    Never manufacture a PE for gold. Other assets retain the prior V gate."""
+    val=v.get("V")
+    expensive=(val<-.4) if val is not None else (
+        v.get("E") is not None and v["E"]<-.4 and drawdown>theta)
+    return bool(expensive and v.get("M") is not None and v["M"]<=0 and
+                gain>=rho and value>1.2*target)
+
+def protected_subscription(code,cap,scale,sold,portfolio_scale=1.,gap=np.inf):
+    if sold:return 0.
+    return max(0.,min(float(FIXED[code])*scale*portfolio_scale,float(cap),float(gap)))
