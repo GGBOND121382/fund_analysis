@@ -1,0 +1,80 @@
+name: Protected DCA final 90 comparisons
+on:
+  workflow_dispatch:
+  push:
+    branches: [codex/fund-analysis-all-fund-ranking-20261114]
+    paths: ['.github/workflows/long-dca-protected.yml']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  protected:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        start: ['2024-04-15','2025-01-02','2026-01-05']
+        budget: [1000,1250,1500,1750,2000]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: actions/download-artifact@v4
+        with:
+          name: overseas-proxy
+          run-id: 47366398460
+          github-token: ${{ github.token }}
+          path: prior-overseas
+      - name: Restore frozen factor cache
+        run: |
+          set -eu
+          p="$(find prior-overseas -name factors_augmented.csv -type f)"
+          test -n "$p"
+          cp "$p" data/long_dca/factors_augmented.csv
+          sha256sum data/long_dca/factors_augmented.csv
+      - run: pip install numpy pandas scipy
+      - name: Protected normal investment and all-sleeve risk comparisons
+        env:
+          START: ${{ matrix.start }}
+          BUDGET: ${{ matrix.budget }}
+        run: |
+          python scripts/run_long_dca.py --allow-proxy --profile us_proxy --factor-file factors_augmented.csv --starts "$START" --end 2026-11-27 --models R0 R1 R2 R3 R4 R5 --budgets "$BUDGET" --allocations F --cap-modes bond_spill --output reports/long_dca_protected
+          python -c "import pandas as pd; d=pd.read_csv('reports/long_dca_protected/summary.csv'); assert len(d)==6 and d.status.eq('OK').all(); assert (d.max_daily_purchase<=d.budget+1e-6).all(); assert d.loc[d.model.isin(['R0','R1']),'protected_override_orders'].eq(0).all()"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: protected-${{ matrix.start }}-${{ matrix.budget }}
+          path: reports/long_dca_protected
+  aggregate:
+    needs: protected
+    if: always()
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: protected-*
+          path: comparisons
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: pip install pandas
+      - name: Aggregate and validate 90 scenarios
+        run: |
+          python - <<'PY'
+          from pathlib import Path
+          import pandas as pd
+          paths=list(Path('comparisons').rglob('summary.csv'))
+          assert len(paths)==15, len(paths)
+          d=pd.concat([pd.read_csv(p) for p in paths],ignore_index=True)
+          d=d.sort_values(['budget','model','start'])
+          d.to_csv('protected_summary.csv',index=False)
+          print(d[['budget','model','start','twr_cagr','mdd','xirr','profit','sells','protected_override_orders']].to_string(index=False))
+          assert len(d)==90 and d.status.eq('OK').all()
+          assert not d.duplicated(['budget','model','start']).any()
+          PY
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: protected-complete-summary
+          path: protected_summary.csv
