@@ -1,0 +1,2 @@
+dataset,files,asof_target,sample_size,sample_last_2026-12-11_share,sample_median_rows,cache_hash,quality
+total_return_cache,26365,2026-12-11,400,0.9225,828,218894a75166adb2,PROXY(eastmoney_nav_and_event_return; synthetic published_at)

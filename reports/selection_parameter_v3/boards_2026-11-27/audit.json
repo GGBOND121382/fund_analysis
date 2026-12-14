@@ -1,0 +1,26 @@
+{
+  "formation": "2026-11-27",
+  "inputs": {
+    "2026-11-27.csv": "a3b26074143a4381",
+    "fund_list.csv": "7bf1fb8ae20a1455",
+    "status_20261214_102231.csv": "14fe7350b58f529c"
+  },
+  "horizons": {
+    "6m": {
+      "scored": 16632,
+      "input_rows": 24344
+    },
+    "1y": {
+      "scored": 16116,
+      "input_rows": 24344
+    },
+    "3y": {
+      "scored": 11663,
+      "input_rows": 24344
+    },
+    "5y": {
+      "scored": 8137,
+      "input_rows": 24344
+    }
+  }
+}

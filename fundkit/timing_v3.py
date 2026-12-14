@@ -1,0 +1,260 @@
+"""Timing v3: per-asset take-profit / stop-loss research engine.
+
+Spec: docs/KIMICODE_SELECTION_PARAMETER_OPTIMIZATION_20261212.md section 4.
+Single-asset daily replay with fixed external daily cashflow. Prices are the
+fund/index total-return series used for both signal and execution (economic
+simulation, marked as such). No lookahead: signals at day t use P<=t; orders
+execute at P_t (same-day NAV convention, consistent with long_dca replay).
+
+State machines:
+  TP1 valuation: armed when position gain>0; trigger when valuation
+    percentile p <= q; one shot per episode; rearm when p >= q+.15 for two
+    consecutive weekly readings.
+  TP2 trailing: armed when gain >= g0; track peak H while armed; trigger when
+    1-P/H >= d and P < MA63 (trend-confirmed variant) or without the MA
+    condition (registered alternative); sell fraction f; disarm on execution.
+  SL1 trend exit: P < MA_H and M_H<0 for c consecutive fresh observations ->
+    reduce f once per episode; recover when P >= MA_H for r confirmations.
+  SL2 vol drawdown: D=1-P/peak_since_entry >= max(d_floor, k*sigma60*sqrt(20))
+    and M63<0 for c consecutive fresh observations -> reduce f; recover when
+    P>=MA63 or D<=d/2 for r confirmations.
+During STOP the daily buy is scaled by a in {0,.5,1}; sale cash settles after
+`settle_days` into the asset-level reserve; optional re-entry spreads the
+reserve over `release_days` after recovery (REINVEST scenario).
+"""
+from __future__ import annotations
+from dataclasses import dataclass, field
+import numpy as np
+import pandas as pd
+
+
+@dataclass
+class TP1Cfg:
+    q: float
+    f: float
+    window: int = 1260          # 5y of trading days for percentile history
+    min_obs: int = 504          # >=2y weekly observations approximated daily
+    rearm_margin: float = .15
+    rearm_weeks: int = 2
+
+
+@dataclass
+class TP2Cfg:
+    g0: float
+    d: float
+    f: float
+    trend_confirm: bool = True  # require P < MA63
+    k: float | None = None      # if set, d = max(d_min, k*sigma60*sqrt(20))
+    d_min: float = .03
+
+
+@dataclass
+class SL1Cfg:
+    H: int
+    c: int
+    f: float
+    r: int = 3
+    a: float = 1.
+
+
+@dataclass
+class SL2Cfg:
+    k: float | None = 2
+    d_fixed: float | None = None
+    d_floor: float = .05
+    c: int = 3
+    f: float = .25
+    r: int = 3
+    a: float = 1.
+    recover: str = "ma63"       # or "half_d"
+
+
+@dataclass
+class AssetCfg:
+    code: str
+    buy_daily: float
+    fee_buy: float = .0005
+    fee_redeem: float = .0005
+    settle_days: int = 3
+    tp1: TP1Cfg | None = None
+    tp2: TP2Cfg | None = None
+    sl1: SL1Cfg | None = None
+    sl2: SL2Cfg | None = None
+    reinvest: bool = False
+    release_days: int = 10
+    tp_old: bool = False        # legacy R2 four-condition take profit
+    sl_old: bool = False        # legacy R3 stop loss (engine externally driven)
+
+
+def _ma(P, i, h):
+    if i + 1 < h:
+        return None
+    return float(P[i - h + 1:i + 1].mean())
+
+
+def _sigma(P, i, h=60):
+    if i + 1 < h + 1:
+        return None
+    r = P[i - h + 1:i + 1] / P[i - h:i] - 1
+    return float(r.std(ddof=1))
+
+
+def simulate(dates, P, cfg: AssetCfg, val_pct=None, rf_daily=None):
+    """val_pct: optional Series (indexed like dates) of valuation percentile
+    p in [0,1] for TP1 (higher = more expensive). rf_daily: array of daily
+    risk-free simple returns for the momentum hurdle."""
+    n = len(P)
+    P = np.asarray(P, dtype=float)
+    rf = np.zeros(n) if rf_daily is None else np.asarray(rf_daily, dtype=float)
+    vp = None if val_pct is None else np.asarray(val_pct, dtype=float)
+    lots = []            # (qty, cost)
+    cash_reserve = 0.
+    pending = []         # (settle_idx, amount)
+    tp1_lock = False; tp1_rearm_count = 0
+    armed = False; peak = -np.inf
+    stop = False; sl_count = 0; rec_count = 0; event_open = False
+    release_left = 0.; release_days_left = 0
+    events = []
+    wealth = []; cash_track = []
+    prev_fresh = -1
+    for i in range(n):
+        # settle redemptions
+        cash_reserve += sum(a for j, a in pending if j <= i)
+        pending = [(j, a) for j, a in pending if j > i]
+        qty = sum(q for q, _ in lots); cost = sum(c for _, c in lots)
+        value = qty * P[i]
+        gain = value / cost - 1 if cost > 0 else 0.
+        scale = 1.
+        # ---- stops ----
+        fresh = i != prev_fresh
+        if cfg.sl1 or cfg.sl2:
+            sig = None
+            H = cfg.sl1.H if cfg.sl1 else 63
+            ma_h = _ma(P, i, H)
+            ma63 = _ma(P, i, 63)
+            if cfg.sl1:
+                m_h = P[i] / P[max(0, i - H)] - 1 - float(np.prod(1 + rf[max(0, i - H):i + 1]) - 1) if i >= H else None
+                cond = ma_h is not None and m_h is not None and P[i] < ma_h and m_h < 0
+                sig = cond
+                recover_ok = ma_h is not None and P[i] >= ma_h
+            else:
+                h_peak = float(np.max(P[:i + 1]))
+                D = 1 - P[i] / h_peak
+                s60 = _sigma(P, i)
+                if cfg.sl2.k is not None:
+                    thr = max(cfg.sl2.d_floor, cfg.sl2.k * (s60 or np.inf) * np.sqrt(20))
+                else:
+                    thr = cfg.sl2.d_fixed
+                m63 = P[i] / P[max(0, i - 63)] - 1 - float(np.prod(1 + rf[max(0, i - 63):i + 1]) - 1) if i >= 63 else None
+                cond = s60 is not None and m63 is not None and D >= thr and m63 < 0
+                sig = cond
+                if cfg.sl2.recover == "ma63":
+                    recover_ok = ma63 is not None and P[i] >= ma63
+                else:
+                    thr_r = thr / 2
+                    recover_ok = D <= thr_r
+            sl_cfg = cfg.sl1 or cfg.sl2
+            if fresh and not stop:
+                sl_count = sl_count + 1 if sig else 0
+                if sl_count >= sl_cfg.c and qty > 0 and not event_open:
+                    take = qty * sl_cfg.f
+                    proceeds = take * P[i] * (1 - cfg.fee_redeem)
+                    ratio = take / qty
+                    lots = [(q - q * ratio, c * (1 - ratio)) for q, c in lots if q - q * ratio > 1e-12]
+                    pending.append((i + cfg.settle_days, proceeds))
+                    events.append((i, "SL_SELL", take * P[i], gain))
+                    stop = True; rec_count = 0; event_open = True
+            elif fresh and stop:
+                rec_count = rec_count + 1 if recover_ok else 0
+                if rec_count >= sl_cfg.r:
+                    stop = False; sl_count = 0; event_open = False
+                    events.append((i, "SL_RECOVER", 0., gain))
+                    if cfg.reinvest and cash_reserve > 1e-8:
+                        release_left = cash_reserve; release_days_left = cfg.release_days
+            scale = sl_cfg.a if stop else 1.
+        # ---- take profits (only when not in stop and profitable) ----
+        if not stop and qty > 0 and gain > 0:
+            sell_frac = 0.; tp_kind = None
+            if cfg.tp1 and vp is not None and np.isfinite(vp[i]):
+                lo = max(0, i - cfg.tp1.window + 1)
+                hist = vp[lo:i]
+                hist = hist[np.isfinite(hist)]
+                if len(hist) >= cfg.tp1.min_obs // 5:
+                    p_now = float((hist < vp[i]).mean())
+                    if tp1_lock:
+                        # weekly readings approximated by fresh-flag groups of 5
+                        if p_now >= cfg.tp1.q + cfg.tp1.rearm_margin and i % 5 == 0:
+                            tp1_rearm_count += 1
+                            if tp1_rearm_count >= cfg.tp1.rearm_weeks:
+                                tp1_lock = False; tp1_rearm_count = 0
+                    elif p_now <= cfg.tp1.q:  # attractiveness percentile: low = expensive
+                        sell_frac = max(sell_frac, cfg.tp1.f); tp_kind = "TP1"
+                        tp1_lock = True; tp1_rearm_count = 0
+            if cfg.tp2:
+                if not armed and gain >= cfg.tp2.g0:
+                    armed = True; peak = P[i]
+                if armed:
+                    peak = max(peak, P[i])
+                    dd = 1 - P[i] / peak
+                    ma63 = _ma(P, i, 63)
+                    if cfg.tp2.k is not None:
+                        s60 = _sigma(P, i)
+                        thr = max(cfg.tp2.d_min, cfg.tp2.k * (s60 or np.inf) * np.sqrt(20))
+                    else:
+                        thr = cfg.tp2.d
+                    ok_trend = (ma63 is not None and P[i] < ma63) if cfg.tp2.trend_confirm else True
+                    if dd >= thr and ok_trend:
+                        sell_frac = max(sell_frac, cfg.tp2.f)
+                        tp_kind = "TP2" if tp_kind is None else "TP1+TP2"
+                        armed = False; peak = -np.inf
+            if sell_frac > 0:
+                take = qty * sell_frac
+                proceeds = take * P[i] * (1 - cfg.fee_redeem)
+                ratio = take / qty
+                lots = [(q - q * ratio, c * (1 - ratio)) for q, c in lots if q - q * ratio > 1e-12]
+                pending.append((i + cfg.settle_days, proceeds))
+                events.append((i, "TP_SELL_" + tp_kind, take * P[i], gain))
+        # ---- daily buy ----
+        buy = cfg.buy_daily * scale
+        if release_days_left > 0:
+            extra = release_left / release_days_left
+            usable = min(extra, cash_reserve)
+            buy += usable
+            cash_reserve -= usable; release_left -= usable; release_days_left -= 1
+        if buy > 1e-10:
+            lots.append((buy * (1 - cfg.fee_buy) / P[i], buy))
+        prev_fresh = i
+        qty = sum(q for q, _ in lots)
+        wealth.append(qty * P[i] + cash_reserve + sum(a for _, a in pending))
+        cash_track.append(cash_reserve + sum(a for _, a in pending))
+    return {
+        "wealth": np.asarray(wealth), "cash": np.asarray(cash_track),
+        "events": [(int(i), k, float(a), float(g)) for i, k, a, g in events],
+    }
+
+
+def perf_stats(dates, wealth, buy_daily, rf_annual=0.0):
+    w = np.asarray(wealth, dtype=float)
+    days = pd.DatetimeIndex(dates)
+    n = len(w)
+    flows = np.full(n, buy_daily)
+    years = (days - days[0]).days / 365.2425
+    unit = 1.; prev = 0.; peak = 1.; mdd = 0.
+    twr_units = []
+    for i in range(n):
+        unit *= w[i] / (prev + flows[i]) if prev + flows[i] > 0 else 1.
+        prev = w[i]; peak = max(peak, unit); mdd = max(mdd, 1 - unit / peak)
+        twr_units.append(unit)
+    twr = float(unit ** (1 / years[-1]) - 1) if years[-1] > 0 else np.nan
+    # XIRR on external flows
+    from scipy.optimize import brentq
+    def f(r):
+        return float(w[-1] / (1 + r) ** years[-1] - np.sum(flows / (1 + r) ** years))
+    try:
+        xirr = float(brentq(f, -.999, 100.))
+    except (ValueError, ZeroDivisionError):
+        xirr = np.nan
+    return {"twr_cagr": twr, "xirr": xirr, "mdd": float(mdd),
+            "final": float(w[-1]), "invested": float(flows.sum()),
+            "calmar": twr / mdd if mdd > 0 else np.nan,
+            "units": np.asarray(twr_units)}
