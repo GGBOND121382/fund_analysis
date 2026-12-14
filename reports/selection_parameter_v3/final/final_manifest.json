@@ -1,0 +1,102 @@
+{
+  "B": 1500.0,
+  "e": 0.1,
+  "d": 0.1,
+  "legs": [
+    [
+      "019736",
+      10,
+      "fixed"
+    ],
+    [
+      "539001",
+      10,
+      "fixed"
+    ],
+    [
+      "019441",
+      5,
+      "fixed"
+    ],
+    [
+      "019172",
+      10,
+      "fixed"
+    ],
+    [
+      "016452",
+      10,
+      "fixed"
+    ],
+    [
+      "017641",
+      10,
+      "fixed"
+    ],
+    [
+      "096001",
+      50,
+      "fixed"
+    ],
+    [
+      "110020",
+      100,
+      "fixed"
+    ],
+    [
+      "000218",
+      100,
+      "fixed"
+    ],
+    [
+      "460008",
+      150.0,
+      "pure_new"
+    ],
+    [
+      "008844",
+      596.6666666666666,
+      "policy_new"
+    ],
+    [
+      "003078",
+      298.3333333333333,
+      "short_new"
+    ],
+    [
+      "002849",
+      37.5,
+      "active_new"
+    ],
+    [
+      "002597",
+      37.5,
+      "active_new"
+    ],
+    [
+      "003026",
+      37.5,
+      "active_new"
+    ],
+    [
+      "004496",
+      37.5,
+      "active_new"
+    ]
+  ],
+  "rules": {
+    "csi300": {
+      "tp": "TP2Cfg(g0=0.1, d=0.05, f=0.5, trend_confirm=True, k=1, d_min=0.03)",
+      "sl": "SL1Cfg(H=252, c=1, f=0.5, r=3, a=1.0)"
+    },
+    "active_eq": {
+      "tp": "TP2Cfg(g0=0.1, d=0.1, f=0.1, trend_confirm=True, k=None, d_min=0.03)",
+      "sl": "SL1Cfg(H=126, c=1, f=0.5, r=3, a=1.0)"
+    }
+  },
+  "window": [
+    "2024-04-15",
+    "2026-12-04"
+  ],
+  "note": "sleeve-level timing sims combined additively; prices ffilled within window (PROXY)"
+}

@@ -94,6 +94,7 @@ def main():
     p.add_argument("--data-dir", type=Path, default=ROOT / "data/all_funds/total_return")
     p.add_argument("--daily", type=Path, default=ROOT / "data/factors/daily.csv")
     p.add_argument("--out", type=Path, required=True)
+    p.add_argument("--e-grid", type=float, nargs="+", default=[.15,.20,.25,.30])
     a = p.parse_args()
     fused = pd.read_csv(a.fused, dtype={"code": str})
     fused = fused[fused.fusion == "FUSION_EQ"]
@@ -133,7 +134,7 @@ def main():
     if picks_div: variants["NEW_DIV"] = picks_div
     rows = []
     for vname, picks in variants.items():
-        for B, e, d in product((1000., 1250., 1500., 1750., 2000.), (.15, .20, .25, .30), (.05, .10, .15)):
+        for B, e, d in product((1000., 1250., 1500., 1750., 2000.), tuple(a.e_grid), (.05, .10, .15)):
             legs = build_legs(picks, B, e, d, caps)
             if legs is None: continue
             codes = [l.code for l in legs]

@@ -1,0 +1,47 @@
+{
+  "spec": "docs/KIMICODE_SELECTION_PARAMETER_OPTIMIZATION_20261212.md",
+  "code_baseline": "7806dac + selection v3 commits",
+  "asof": "2026-12-11",
+  "status_snapshot": "data/all_funds/status_20261214_102231.csv",
+  "trials": {
+    "weights": {
+      "space": "8 scoring x 3 fusion = 24 (predeclared)",
+      "folds": "12 semiannual formations 2020-10-15..2026-04-15, 6m hold",
+      "file": "folds/fused_folds.csv"
+    },
+    "allocation": {
+      "space": "B{1000..2000} x e{.15,.20,.25,.30} x d{.05,.10,.15} + defensive e{0,.05,.10}; 3 selection variants",
+      "files": [
+        "portfolio/allocation_trials.csv",
+        "portfolio_defensive/allocation_trials.csv"
+      ]
+    },
+    "timing": {
+      "space": "TP1 9 / TP2 27 / TP2vol 9 / SL1 27 / SL2vol 27 / SL2fix 27 per asset x 9 assets",
+      "files": [
+        "timing/timing_trials.csv",
+        "timing/timing_decisions.json"
+      ]
+    },
+    "dynamic_risk": {
+      "space": "lambda{0,.10,.25,.50} x risk{off,old,target} x 2 windows",
+      "file": "dynamic/dynamic_risk_trials.csv"
+    },
+    "final": {
+      "space": "TP{0,1}xSL{0,1} joint on frozen config",
+      "file": "final/final_combos.csv"
+    }
+  },
+  "data_hashes": {
+    "status": "14fe7350b58f529c",
+    "factors_augmented": "d2329b3b3ba3a1b3",
+    "daily_factors": "45f2562ddf4bd047"
+  },
+  "limitations": [
+    "SURVIVOR_PROXY catalog for historical folds",
+    "pseudo-OOS (history reviewed before)",
+    "total-return series for execution (economic simulation)",
+    "static caps scenario",
+    "no true 3+3 nested outer folds for full portfolio (019736 inception 2024-03-22)"
+  ]
+}

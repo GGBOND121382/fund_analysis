@@ -77,7 +77,7 @@
   },
   "nasdaq100": {
     "TP1": {
-      "status": "DISABLED_OR_ABSENT"
+      "status": "UNVALIDATED"
     },
     "TP2": {
       "status": "UNVALIDATED"

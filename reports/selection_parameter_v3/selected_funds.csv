@@ -1,0 +1,8 @@
+role,code,name,buy_status,redeem_status,daily_cap,front_fee_pct,fused_S,fused_rank_all,cap_verified
+短期政金债,008844,摩根中债1-3年国开行债券指数A,OPEN,OPEN,100000000000.0,0.05,0.7579,1012,snapshot_2026-12-14_eastmoney; historical limits unknown
+短债/中短债,003078,泰康安惠纯债债券A,OPEN,OPEN,100000000000.0,0.08,0.7891,784,snapshot_2026-12-14_eastmoney; historical limits unknown
+主动纯债,460008,华泰柏瑞稳健收益债券A,OPEN,OPEN,100000000000.0,0.08,0.856,287,snapshot_2026-12-14_eastmoney; historical limits unknown
+主动权益1,002849,金信智能中国2025混合A,LIMITED,OPEN,1000.0,0.15,0.963,2,snapshot_2026-12-14_eastmoney; historical limits unknown
+主动权益2,002597,兴业成长动力混合A,OPEN,OPEN,100000000000.0,0.15,0.9357,14,snapshot_2026-12-14_eastmoney; historical limits unknown
+主动权益3,003026,安信新价值混合A,OPEN,OPEN,100000000000.0,0.08,0.9183,33,snapshot_2026-12-14_eastmoney; historical limits unknown
+主动权益4,004496,前海开源多元策略混合A,OPEN,OPEN,100000000000.0,0.15,0.917,35,snapshot_2026-12-14_eastmoney; historical limits unknown
