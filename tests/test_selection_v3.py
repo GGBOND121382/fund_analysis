@@ -53,6 +53,38 @@ class TestTimingV3(unittest.TestCase):
         self.assertIn("SL_SELL", kinds)
         self.assertIn("SL_RECOVER", kinds)
 
+    def test_leading_nan_no_future_leak(self):
+        # fund starts trading at day 50: no order may execute before that,
+        # the withheld money must stay in cash (wealth conservation).
+        days = pd.date_range("2020-01-01", periods=300, freq="B")
+        P = np.full(300, np.nan); P[50:] = np.linspace(1, 1.1, 250)
+        r = simulate(days, P, AssetCfg(code="x", buy_daily=10.))
+        # skipped buys accumulate as sleeve cash; no position before day 50
+        self.assertTrue(np.allclose(r["cash"][:50], 10 * np.arange(1, 51)))
+        self.assertTrue(np.allclose(r["wealth"][:50], r["cash"][:50]))
+        # 50 skipped buys (500) in cash + 250 executed buys valued at final price
+        qty = sum(10 * (1 - .0005) / p for p in P[50:])
+        expect = 50 * 10 + qty * P[-1]
+        self.assertAlmostEqual(r["wealth"][-1], expect, delta=1.)
+        self.assertEqual(len(r["events"]), 0)
+
+    def test_mid_series_nan_skips_buy_keeps_cash(self):
+        days = pd.date_range("2020-01-01", periods=200, freq="B")
+        P = np.linspace(1, 1.0, 200); P[100] = np.nan   # one non-trading day
+        r = simulate(days, P, AssetCfg(code="x", buy_daily=10.))
+        # 199 executed buys + 10 kept in cash; total invested accounted for
+        self.assertAlmostEqual(r["wealth"][-1] + 199 * 10 * .0005, 200 * 10., delta=1.)
+
+    def test_sl2_with_leading_nan(self):
+        # nanmax guard: SL2 logic must not be silently disabled by leading NaN
+        days = pd.date_range("2020-01-01", periods=300, freq="B")
+        P = np.r_[np.full(20, np.nan), np.linspace(1, 1.3, 200), np.linspace(1.3, 0.8, 80)]
+        from fundkit.timing_v3 import SL2Cfg
+        cfg = AssetCfg(code="x", buy_daily=10., sl2=SL2Cfg(k=None, d_fixed=.1, c=1, f=.5, r=3))
+        r = simulate(days, P, cfg)
+        kinds = [e[1] for e in r["events"]]
+        self.assertIn("SL_SELL", kinds)
+
 
 if __name__ == "__main__":
     unittest.main()

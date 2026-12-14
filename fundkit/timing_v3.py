@@ -102,7 +102,13 @@ def _sigma(P, i, h=60):
 def simulate(dates, P, cfg: AssetCfg, val_pct=None, rf_daily=None):
     """val_pct: optional Series (indexed like dates) of valuation percentile
     p in [0,1] for TP1 (higher = more expensive). rf_daily: array of daily
-    risk-free simple returns for the momentum hurdle."""
+    risk-free simple returns for the momentum hurdle.
+
+    NaN prices mark non-trading days (fund not yet trading, QDII holiday,
+    missing NAV): no order executes, signals stay inactive, the unspent daily
+    amount is kept in the sleeve cash reserve (NOT redeployed later, same
+    convention as portfolio_v3.replay_portfolio). Positions are valued at the
+    last observed price (0 before the first observation)."""
     n = len(P)
     P = np.asarray(P, dtype=float)
     rf = np.zeros(n) if rf_daily is None else np.asarray(rf_daily, dtype=float)
@@ -117,12 +123,18 @@ def simulate(dates, P, cfg: AssetCfg, val_pct=None, rf_daily=None):
     events = []
     wealth = []; cash_track = []
     prev_fresh = -1
+    last_px = np.nan
     for i in range(n):
+        px = P[i]
+        tradable = np.isfinite(px)
+        if tradable:
+            last_px = px
+        mark = last_px if np.isfinite(last_px) else 0.
         # settle redemptions
         cash_reserve += sum(a for j, a in pending if j <= i)
         pending = [(j, a) for j, a in pending if j > i]
         qty = sum(q for q, _ in lots); cost = sum(c for _, c in lots)
-        value = qty * P[i]
+        value = qty * mark
         gain = value / cost - 1 if cost > 0 else 0.
         scale = 1.
         # ---- stops ----
@@ -138,8 +150,8 @@ def simulate(dates, P, cfg: AssetCfg, val_pct=None, rf_daily=None):
                 sig = cond
                 recover_ok = ma_h is not None and P[i] >= ma_h
             else:
-                h_peak = float(np.max(P[:i + 1]))
-                D = 1 - P[i] / h_peak
+                h_peak = float(np.nanmax(P[:i + 1])) if np.isfinite(P[:i + 1]).any() else np.nan
+                D = 1 - px / h_peak
                 s60 = _sigma(P, i)
                 if cfg.sl2.k is not None:
                     thr = max(cfg.sl2.d_floor, cfg.sl2.k * (s60 or np.inf) * np.sqrt(20))
@@ -190,42 +202,47 @@ def simulate(dates, P, cfg: AssetCfg, val_pct=None, rf_daily=None):
                     elif p_now <= cfg.tp1.q:  # attractiveness percentile: low = expensive
                         sell_frac = max(sell_frac, cfg.tp1.f); tp_kind = "TP1"
                         tp1_lock = True; tp1_rearm_count = 0
-            if cfg.tp2:
+            if cfg.tp2 and tradable:
                 if not armed and gain >= cfg.tp2.g0:
-                    armed = True; peak = P[i]
+                    armed = True; peak = px
                 if armed:
-                    peak = max(peak, P[i])
-                    dd = 1 - P[i] / peak
+                    peak = max(peak, px)
+                    dd = 1 - px / peak
                     ma63 = _ma(P, i, 63)
                     if cfg.tp2.k is not None:
                         s60 = _sigma(P, i)
                         thr = max(cfg.tp2.d_min, cfg.tp2.k * (s60 or np.inf) * np.sqrt(20))
                     else:
                         thr = cfg.tp2.d
-                    ok_trend = (ma63 is not None and P[i] < ma63) if cfg.tp2.trend_confirm else True
+                    ok_trend = (ma63 is not None and px < ma63) if cfg.tp2.trend_confirm else True
                     if dd >= thr and ok_trend:
                         sell_frac = max(sell_frac, cfg.tp2.f)
                         tp_kind = "TP2" if tp_kind is None else "TP1+TP2"
                         armed = False; peak = -np.inf
-            if sell_frac > 0:
+            if sell_frac > 0 and tradable:
                 take = qty * sell_frac
-                proceeds = take * P[i] * (1 - cfg.fee_redeem)
+                proceeds = take * px * (1 - cfg.fee_redeem)
                 ratio = take / qty
                 lots = [(q - q * ratio, c * (1 - ratio)) for q, c in lots if q - q * ratio > 1e-12]
                 pending.append((i + cfg.settle_days, proceeds))
                 events.append((i, "TP_SELL_" + tp_kind, take * P[i], gain))
         # ---- daily buy ----
         buy = cfg.buy_daily * scale
-        if release_days_left > 0:
+        if tradable and release_days_left > 0:
             extra = release_left / release_days_left
             usable = min(extra, cash_reserve)
             buy += usable
             cash_reserve -= usable; release_left -= usable; release_days_left -= 1
         if buy > 1e-10:
-            lots.append((buy * (1 - cfg.fee_buy) / P[i], buy))
+            if tradable:
+                lots.append((buy * (1 - cfg.fee_buy) / px, buy))
+            else:
+                # fund not trading this day: keep the money in sleeve cash
+                # (not redeployed later; same convention as portfolio_v3)
+                cash_reserve += buy
         prev_fresh = i
         qty = sum(q for q, _ in lots)
-        wealth.append(qty * P[i] + cash_reserve + sum(a for _, a in pending))
+        wealth.append(qty * mark + cash_reserve + sum(a for _, a in pending))
         cash_track.append(cash_reserve + sum(a for _, a in pending))
     return {
         "wealth": np.asarray(wealth), "cash": np.asarray(cash_track),

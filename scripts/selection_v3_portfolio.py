@@ -5,8 +5,9 @@ Selection (frozen 2026-12-11, M0_v2 weight + FUSION_EQ from inner folds):
   NEW_TOP / NEW_DIV(corr<=0.85) pick 1x短期政金债 + 1x短债 + 1x纯债 + 3或4只主动权益
   (distinct company proxy, >=2 styles); OLD7 is the mandatory control group.
 Allocation grid: B x e x d with C=B-305-eB-dB -> policy:short = 2:1.
-Static DCA replay (no timing) per 12m fold; feasibility: every validation
-fold MDD<=4% and chained TWR>=5% (task predeclared engineering gates).
+Static DCA replay (no timing) per 12m fold; reference-target flags
+(return/drawdown/joint/data/execution) are classification fields only, not
+admission gates (v4 task section 3.1).
 """
 from __future__ import annotations
 import argparse, json, sys
@@ -156,8 +157,11 @@ def main():
                     ("inner_sleeve", FOLDS_SLEEVE_INNER, sleeve_legs, sleeve_budget, True),
                     ("outer_sleeve", FOLDS_SLEEVE_OUTER, sleeve_legs, sleeve_budget, True),
                     ("recent_full", FOLDS_FULL_RECENT, legs, B, False)):
+                # execution validity: planned daily amount must fit the (static,
+                # current-snapshot) subscription cap of every leg
+                execution_valid = all(l.daily <= l.cap + 1e-9 for l in use_legs)
                 fold_stats = []
-                units_chain = 1.; feasible = True
+                units_chain = 1.
                 for s0, e0 in folds:
                     c0 = cal[(cal >= s0) & (cal <= e0)]
                     if len(c0) < 20: continue
@@ -170,23 +174,32 @@ def main():
                         P[c] = s.to_numpy()
                     if skip:
                         fold_stats.append({"fold": f"{s0}~{e0}", "status": "DATA_BLOCKED"})
-                        feasible = False
                         continue
                     cfg = PortfolioCfg(legs=use_legs, budget=use_budget)
                     summ, frame, _ = replay_portfolio(c0, P, cfg)
                     units_chain *= float(frame.unit.iloc[-1])
                     fold_stats.append({"fold": f"{s0}~{e0}", "status": "OK", "twr": summ["twr_cagr"],
                                        "mdd": summ["mdd"], "xirr": summ["xirr"]})
-                    if summ["mdd"] > .04: feasible = False
                 okf = [x for x in fold_stats if x.get("status") == "OK"]
                 yrs = sum((pd.Timestamp(x["fold"].split("~")[1]) - pd.Timestamp(x["fold"].split("~")[0])).days / 365.2425 for x in okf)
                 chain_twr = units_chain ** (1 / yrs) - 1 if yrs > 0 else np.nan
+                data_valid = len(okf) == len(folds) and len(fold_stats) == len(folds)
+                # reference-target flags (5% return / 4% MDD): classification only,
+                # NOT admission gates (v4 task section 3.1)
+                return_target_met = bool(np.isfinite(chain_twr) and chain_twr >= .05) if gate else None
+                drawdown_target_met = bool(data_valid and all(x["mdd"] <= .04 for x in okf)) if gate else None
+                joint = (return_target_met and drawdown_target_met) if gate else None
                 rows.append({"variant": vname, "B": B, "e": e, "d": d, "segment": seg,
                              "status": "OK" if not any(x["status"] != "OK" for x in fold_stats) else "PARTIAL",
                              "folds": json.dumps(fold_stats),
                              "fold_mdd_max": max((x["mdd"] for x in okf), default=np.nan),
                              "chain_twr": chain_twr,
-                             "feasible": bool(feasible and len(okf) == len(folds)) if gate else None,
+                             "return_target_met": return_target_met,
+                             "drawdown_target_met": drawdown_target_met,
+                             "joint_target_met": joint,
+                             "data_valid": bool(data_valid),
+                             "execution_valid": bool(execution_valid),
+                             "feasible": joint,   # legacy alias of joint_target_met
                              "legs": ";".join(f"{l.code}:{l.daily:.1f}" for l in use_legs)})
     res = pd.DataFrame(rows)
     a.out.mkdir(parents=True, exist_ok=True)

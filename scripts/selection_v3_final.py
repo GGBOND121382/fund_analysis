@@ -80,12 +80,10 @@ def main():
             t = pd.read_csv(a.data_dir / f"{code}.csv")
             s = pd.Series(pd.to_numeric(t.nav, errors="coerce").to_numpy(float),
                           index=pd.DatetimeIndex(t.date))
-            # execution needs actual prices; NaN days skip buys inside simulate? simulate
-            # assumes continuous prices -> ffill for the sim, note as approximation.
-            P = s.reindex(cal).ffill().to_numpy()
-            if np.isnan(P[0]):
-                # fund not yet trading at window start (019736 starts 2024-03-22, ok)
-                P = pd.Series(P).bfill().to_numpy()
+            # Raw prices with NaN on non-trading days. simulate() skips orders
+            # there and holds the cash; no ffill/bfill (no future NAV leakage,
+            # no phantom executions at stale prices).
+            P = s.reindex(cal).to_numpy()
             cls = LEG_CLASS.get(code)
             rules = CLASS_RULES.get(cls, {})
             cfg = AssetCfg(code=code, buy_daily=amount,
@@ -116,7 +114,7 @@ def main():
     pd.DataFrame(all_events).to_csv(a.out / "final_events.csv", index=False)
     meta = {"B": B, "e": E, "d": D, "legs": LEGS, "rules": {k: {"tp": str(v["tp"]), "sl": str(v["sl"])}
             for k, v in CLASS_RULES.items()}, "window": [str(cal[0].date()), str(cal[-1].date())],
-            "note": "sleeve-level timing sims combined additively; prices ffilled within window (PROXY)"}
+            "note": "sleeve-level timing sims combined additively; raw prices, NaN days skip orders and hold cash"}
     (a.out / "final_manifest.json").write_text(json.dumps(meta, ensure_ascii=False, indent=2))
     return 0
 
