@@ -85,6 +85,22 @@ class TestTimingV3(unittest.TestCase):
         kinds = [e[1] for e in r["events"]]
         self.assertIn("SL_SELL", kinds)
 
+    def test_tp_reentry_redeploys_proceeds(self):
+        # after a TP2 sell settles, proceeds must be spread back in over K days
+        days = pd.date_range("2020-01-01", periods=400, freq="B")
+        P = np.r_[np.linspace(1, 1.3, 200), np.linspace(1.3, 1.15, 100), np.linspace(1.15, 1.3, 100)]
+        base = simulate(days, P, AssetCfg(code="x", buy_daily=10.,
+                        tp2=TP2Cfg(g0=.1, d=.1, f=.5, trend_confirm=False)))
+        re = simulate(days, P, AssetCfg(code="x", buy_daily=10.,
+                      tp2=TP2Cfg(g0=.1, d=.1, f=.5, trend_confirm=False), tp_reentry_days=10))
+        n_tp = lambda r: sum(1 for e in r["events"] if "TP" in e[1])
+        self.assertEqual(n_tp(base), n_tp(re))
+        self.assertGreater(n_tp(re), 0)
+        # re-entry keeps less idle cash at the end
+        self.assertLess(re["cash"][-1], base["cash"][-1])
+        # proceeds fully redeployed: no residual idle cash from the TP sell
+        self.assertLess(re["cash"][-1], 1.0)
+
 
 if __name__ == "__main__":
     unittest.main()

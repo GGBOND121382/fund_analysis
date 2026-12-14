@@ -1,0 +1,83 @@
+{
+ "code_sha_at_manifest": "29e72878fce7f89a4e80d0bfbe188b5dedec5f1c",
+ "data_cutoff": "2026-12-11",
+ "caps_snapshot": "2026-12-14",
+ "experiments": {
+  "p0_bugfixes": {
+   "script": "git commit 29e7287",
+   "tests": "307 pass",
+   "audit": "bug_fix_audit.md"
+  },
+  "p1_selection": {
+   "script": "scripts/selection_v4_selection.py",
+   "outputs": [
+    "fund_selection_comparison.csv",
+    "selected_funds.csv",
+    "active_candidate_corr_1y.csv"
+   ]
+  },
+  "p2_allocation": {
+   "script": "scripts/selection_v4_allocation.py",
+   "grid": "2 variants x B{1000..2000} x e{0,.05,.10,.15,.20,.25,.30} x d{.05,.10,.15} x ratio{1:1,2:1,3:1} x n_act{3,4} = 3780 trials x 3 segments",
+   "outputs": [
+    "allocation/allocation_trials.csv",
+    "allocation/risk_budget_summary.csv"
+   ]
+  },
+  "p3_timing": {
+   "script": "scripts/timing_v4_recovery.py",
+   "hypotheses_predeclared": {
+    "H1": "r=1+再入场减少错失反弹",
+    "H2": "f=0.25降低收益牺牲",
+    "H3": "a=0.5优于a=0",
+    "H4": "止盈再入场优于现金停放"
+   },
+   "grid": "V3冻结127组 + 优胜参数恢复/再入场变体(SL: r{1,3,5}xrel{5,10,20}xa{.5,1}xf{w,.25}; TP: tpRe{5,10,20}xf{w,.25})",
+   "assets": 12,
+   "outputs": [
+    "timing/timing_trials.csv",
+    "timing/timing_parameter_summary.csv",
+    "timing/timing_events.csv",
+    "timing/trial_manifest.json"
+   ]
+  },
+  "p4_dynamic": {
+   "script": "scripts/selection_v4_dynamic.py",
+   "models": [
+    "static",
+    "V",
+    "M",
+    "V+M",
+    "V+M+E"
+   ],
+   "lambdas": [
+    0,
+    0.1,
+    0.25,
+    0.5
+   ],
+   "outputs": [
+    "dynamic/dynamic_trials.csv"
+   ]
+  },
+  "p5_joint": {
+   "script": "scripts/selection_v4_joint.py",
+   "configs": 4,
+   "strategies": 8,
+   "windows": "8 fixed + 9 rolling(6m step 3m)",
+   "outputs": [
+    "joint/joint_strategy_comparison.csv",
+    "joint/engine_consistency_check.csv",
+    "rolling_window_results.csv"
+   ]
+  }
+ },
+ "limitations": [
+  "pseudo-OOS(2024-2026历史已被查看)",
+  "幸存者代理目录(SURVIVOR_PROXY)",
+  "限额为当前快照静态情景",
+  "QDII T+N确认与披露滞后未建模",
+  "赎回费阶梯未建模(统一0.05%)",
+  "现金0收益"
+ ]
+}

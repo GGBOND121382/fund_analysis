@@ -72,7 +72,7 @@ class SL2Cfg:
 @dataclass
 class AssetCfg:
     code: str
-    buy_daily: float
+    buy_daily: float | object      # scalar, or per-day array aligned to dates
     fee_buy: float = .0005
     fee_redeem: float = .0005
     settle_days: int = 3
@@ -82,6 +82,9 @@ class AssetCfg:
     sl2: SL2Cfg | None = None
     reinvest: bool = False
     release_days: int = 10
+    tp_reentry_days: int | None = None   # v4: after a TP sell settles, spread the
+                                         # proceeds back in over this many trading
+                                         # days (only while not in stop state)
     tp_old: bool = False        # legacy R2 four-condition take profit
     sl_old: bool = False        # legacy R3 stop loss (engine externally driven)
 
@@ -115,7 +118,9 @@ def simulate(dates, P, cfg: AssetCfg, val_pct=None, rf_daily=None):
     vp = None if val_pct is None else np.asarray(val_pct, dtype=float)
     lots = []            # (qty, cost)
     cash_reserve = 0.
-    pending = []         # (settle_idx, amount)
+    pending = []         # (settle_idx, amount) — SL proceeds
+    tp_pending = []      # (settle_idx, amount) — TP proceeds awaiting re-entry
+    tp_schedules = []    # [start_idx, remaining, days_left]
     tp1_lock = False; tp1_rearm_count = 0
     armed = False; peak = -np.inf
     stop = False; sl_count = 0; rec_count = 0; event_open = False
@@ -133,6 +138,12 @@ def simulate(dates, P, cfg: AssetCfg, val_pct=None, rf_daily=None):
         # settle redemptions
         cash_reserve += sum(a for j, a in pending if j <= i)
         pending = [(j, a) for j, a in pending if j > i]
+        for j, amt in [x for x in tp_pending if x[0] <= i]:
+            if cfg.tp_reentry_days:
+                tp_schedules.append([j, amt, cfg.tp_reentry_days])
+            else:
+                cash_reserve += amt
+        tp_pending = [x for x in tp_pending if x[0] > i]
         qty = sum(q for q, _ in lots); cost = sum(c for _, c in lots)
         value = qty * mark
         gain = value / cost - 1 if cost > 0 else 0.
@@ -224,15 +235,26 @@ def simulate(dates, P, cfg: AssetCfg, val_pct=None, rf_daily=None):
                 proceeds = take * px * (1 - cfg.fee_redeem)
                 ratio = take / qty
                 lots = [(q - q * ratio, c * (1 - ratio)) for q, c in lots if q - q * ratio > 1e-12]
-                pending.append((i + cfg.settle_days, proceeds))
-                events.append((i, "TP_SELL_" + tp_kind, take * P[i], gain))
+                tp_pending.append((i + cfg.settle_days, proceeds))
+                events.append((i, "TP_SELL_" + tp_kind, take * px, gain))
         # ---- daily buy ----
-        buy = cfg.buy_daily * scale
+        daily_amt = (cfg.buy_daily[i] if isinstance(cfg.buy_daily, np.ndarray)
+                     else cfg.buy_daily)
+        buy = daily_amt * scale
         if tradable and release_days_left > 0:
             extra = release_left / release_days_left
             usable = min(extra, cash_reserve)
             buy += usable
             cash_reserve -= usable; release_left -= usable; release_days_left -= 1
+        # TP re-entry schedules: spread settled TP proceeds back in over K days
+        # (paused while in stop state or on non-trading days)
+        if tradable and not stop:
+            for sch in tp_schedules:
+                if sch[0] <= i and sch[2] > 0 and sch[1] > 1e-10:
+                    chunk = sch[1] / sch[2]
+                    buy += chunk
+                    sch[1] -= chunk; sch[2] -= 1
+            tp_schedules[:] = [s for s in tp_schedules if s[2] > 0 and s[1] > 1e-10]
         if buy > 1e-10:
             if tradable:
                 lots.append((buy * (1 - cfg.fee_buy) / px, buy))
@@ -242,8 +264,10 @@ def simulate(dates, P, cfg: AssetCfg, val_pct=None, rf_daily=None):
                 cash_reserve += buy
         prev_fresh = i
         qty = sum(q for q, _ in lots)
-        wealth.append(qty * mark + cash_reserve + sum(a for _, a in pending))
-        cash_track.append(cash_reserve + sum(a for _, a in pending))
+        wealth.append(qty * mark + cash_reserve + sum(a for _, a in pending)
+                      + sum(a for _, a in tp_pending) + sum(s[1] for s in tp_schedules))
+        cash_track.append(cash_reserve + sum(a for _, a in pending)
+                          + sum(a for _, a in tp_pending) + sum(s[1] for s in tp_schedules))
     return {
         "wealth": np.asarray(wealth), "cash": np.asarray(cash_track),
         "events": [(int(i), k, float(a), float(g)) for i, k, a, g in events],

@@ -1,0 +1,7 @@
+{
+  "configs_file": "reports/selection_parameter_v4/joint_configs.json",
+  "dyn_lambda": 0.25,
+  "dyn_model": "V(valuation only)",
+  "engine": "timing_v3 sleeve sims combined additively; dynamic via portfolio_v3 two-pass",
+  "note": "raw NaN prices; no fill; pseudo-OOS windows"
+}

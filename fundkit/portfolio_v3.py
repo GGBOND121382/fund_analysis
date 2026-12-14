@@ -124,18 +124,22 @@ def replay_portfolio(calendar, prices: dict, cfg: PortfolioCfg):
             scale = cash / planned
             buys = {k: v * scale for k, v in buys.items()}
         spent = 0.
+        exec_buys = {}
         for l in legs:
             b = min(buys.get(l.code, 0.), l.cap)
             p = prices[l.code][i]
             if b > 1e-10 and np.isfinite(p) and l.code not in sold_today:
                 cash -= b; spent += b
+                exec_buys[l.code] = b
                 lots[l.code].append((b * (1 - cfg.fee_buy) / p, b))
         value = {l.code: sum(q for q, _ in lots[l.code]) * marks[l.code][i] for l in legs}
         total = sum(v for v in value.values() if np.isfinite(v)) + cash + sum(a for _, a in pending)
         unit *= total / (prev + cfg.budget) if prev + cfg.budget > 0 else 1.
         peak = max(peak, unit); prev = total
-        rows.append({"date": cal[i], "value": total, "unit": unit,
-                     "drawdown": 1 - unit / peak, "cash": cash, "risk_level": risk})
+        row = {"date": cal[i], "value": total, "unit": unit,
+               "drawdown": 1 - unit / peak, "cash": cash, "risk_level": risk}
+        row.update({f"buy_{k}": v for k, v in exec_buys.items()})
+        rows.append(row)
     frame = pd.DataFrame(rows)
     years = (cal[-1] - cal[0]).days / 365.2425
     twr = float(unit ** (1 / years) - 1)

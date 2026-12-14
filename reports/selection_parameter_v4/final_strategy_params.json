@@ -1,0 +1,53 @@
+{
+ "asof": "2026-12-11",
+ "reference_budget": 1500,
+ "fixed305_protected": true,
+ "selection": {
+  "consensus": "M0_v2(0.45R/0.30D/0.15A/0.10L)+FUSION_EQ四期限等权",
+  "v4_picks": {
+   "policy": "008844",
+   "short": "003078",
+   "pure": "460008",
+   "active": [
+    "002849",
+    "002597",
+    "003026",
+    "004496"
+   ]
+  },
+  "old7": {
+   "policy": "009615",
+   "short": "016662",
+   "pure": "002175",
+   "active": [
+    "002849",
+    "001069",
+    "004496",
+    "001148"
+   ]
+  },
+  "note": "回放证据支持OLD7(见REPORT第6节); 001069被name[:2]公司去重规则误排(与460008同系)"
+ },
+ "dynamic": {
+  "model": "V(valuation: yield/erp 5y causal percentile)",
+  "lambda": 0.25,
+  "scope": "新增资金仅4个新袖珍; 305固定组不变"
+ },
+ "timing": {
+  "csi300": {
+   "tp": "TP2vol g0=.10 d=.10 f=.50 k=1 + reentry10d",
+   "sl": "SL1 H=252 c=1 f=.25 r=1 a=1 + reinvest20d"
+  },
+  "active_eq": {
+   "tp": "TP2vol g0=.20 d=.10 f=.10 k=1 + reentry10d",
+   "sl": "SL1 H=126 c=5 f=.10 r=3 a=1 + reinvest10d"
+  },
+  "default_recommendation": "R1(仅动态); 为止损防御型可选R6",
+  "evidence": "组合层面择时增益≈0(见joint_strategy_comparison)"
+ },
+ "risk_budgets": {
+  "2%": "lowdd配置",
+  "4%": "balanced配置",
+  "unconstrained": "与balanced相同(前沿在3%后走平)"
+ }
+}
