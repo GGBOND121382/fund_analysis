@@ -1,6 +1,7 @@
 """Final executable investment system (V3-V7 consolidated).
 
-Frozen plan: fixed 305 CNY/day legs + V4NEW_balanced new-money legs.
+Frozen plan: fixed 305 CNY/day core + 400 CNY/day new money (705 total;
+2026-12 core-satellite revision, see reports/final_revision/REPORT.md).
 The ONLY active trading rule is a valuation-anchored partial take-profit on
 the CSI300 sleeve (110020). Every parameter is inherited from prior
 experiments or is a standard economic threshold; nothing is curve-fit here.
@@ -30,11 +31,19 @@ import numpy as np
 import pandas as pd
 
 # ---- frozen final plan (CNY per trading day) ----
+# FIXED305 core: CSI300 100 / NASDAQ100 45 / S&P500 10 / S&P500EW 50 / gold 100.
 FIXED305 = {"019736": 10, "539001": 10, "019441": 5, "019172": 10, "016452": 10,
             "017641": 10, "096001": 50, "110020": 100, "000218": 100}
-NEW_MONEY = {"008844": 260.0, "003078": 260.0, "460008": 225.0,
-             "002849": 112.5, "002597": 112.5, "003026": 112.5, "004496": 112.5}
-FINAL_PLAN = {**FIXED305, **NEW_MONEY}
+# New money (2026-12 revision, core-satellite):
+# - Active equity 200 = 4 x 50, capped at/below the broad-index total (205).
+#   All four beat CSI300 on 3y rolling excess (hit 68%-100%) and each reduces
+#   portfolio MDD marginally; equal weights, no evidence to differentiate.
+# - Bonds 200 = policy-bank 75 / short bond 75 / active pure bond 50:
+#   negative equity correlation (-0.14..-0.21), three distinct managers; the
+#   active pure bond gets less for its higher historical drawdown (3.1%).
+NEW_MONEY = {"008844": 75.0, "003078": 75.0, "460008": 50.0,
+             "002849": 50.0, "002597": 50.0, "003026": 50.0, "004496": 50.0}
+FINAL_PLAN = {**FIXED305, **NEW_MONEY}  # 705 CNY/day total
 CSI300_CODE = "110020"
 
 WARNING_DRAWDOWN = 0.15  # manual-review alert on sleeve drawdown; never auto-sells

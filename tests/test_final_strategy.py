@@ -8,8 +8,11 @@ from fundkit.final_strategy import (TakeProfitCfg, replay_csi300, summarize,
 class TestFinalStrategy(unittest.TestCase):
     def test_plan_amounts(self):
         self.assertAlmostEqual(sum(FIXED305.values()), 305.)
-        self.assertAlmostEqual(sum(NEW_MONEY.values()), 1195.)
-        self.assertAlmostEqual(sum(FINAL_PLAN.values()), 1500.)
+        self.assertAlmostEqual(sum(NEW_MONEY.values()), 400.)
+        self.assertAlmostEqual(sum(FINAL_PLAN.values()), 705.)
+        # core-satellite: active equity total <= broad-index total (205)
+        active = sum(NEW_MONEY[c] for c in ("002849", "002597", "003026", "004496"))
+        self.assertLessEqual(active, 205.)
         self.assertEqual(len(set(FINAL_PLAN)), len(FINAL_PLAN))
 
     def test_no_trigger_without_gain_or_score(self):

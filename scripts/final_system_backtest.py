@@ -2,11 +2,12 @@
 """Final system backtest: frozen plan + CSI300 valuation take-profit.
 
 Comparisons (identical cashflows, real fees/caps from the current snapshot):
-  S0 static          : frozen 1500/day plan, no trading rule
+  S0 static          : frozen plan (sum(FINAL_PLAN)/day), no trading rule
   S1 take_profit     : S0 + valuation take-profit on the CSI300 sleeve only
 Also reports the CSI300 sleeve standalone (TP vs static) and deep-drawdown
 manual warnings. Other assets: static, warning-only (V3-V7 evidence).
-Windows: full common history and the V6/V7 train/test segments for reference.
+Windows: full common history (2021-08-09, 008844 inception = first date
+all plan funds are tradable) plus V6/V7 train/test segments for reference.
 """
 import argparse, json, sys
 from pathlib import Path
@@ -20,6 +21,8 @@ from fundkit.final_strategy import (FINAL_PLAN, FIXED305, CSI300_CODE,
                                     TakeProfitCfg, replay_csi300, summarize)
 from fundkit.portfolio_v3 import FundLeg, PortfolioCfg, replay_portfolio
 from scripts.selection_v4_dynamic import V_SRC, factor_score
+
+TOTAL = float(sum(FINAL_PLAN.values()))
 
 TRAIN = ("2024-04-15", "2025-06-30")
 TEST = ("2025-07-01", "2026-12-11")
@@ -85,7 +88,7 @@ def main():
 
     rows, events_all, warn_all = [], [], []
     for seg, (s0, e0) in (("train", TRAIN), ("test", TEST),
-                          ("full", ("2019-01-02", "2026-12-11"))):
+                          ("full", ("2021-08-09", "2026-12-11"))):
         cal = cal_full[(cal_full >= s0) & (cal_full <= e0)]
         if len(cal) < 60:
             continue
@@ -96,7 +99,7 @@ def main():
         # --- static portfolio replay (whole plan) ---
         legs = [FundLeg(code=c, daily=v, sleeve=c, group="china", cap=cap_of[c])
                 for c, v in FINAL_PLAN.items()]
-        summ, frame, _ = replay_portfolio(cal, P, PortfolioCfg(legs=legs, budget=1500., fee_map=fee_map))
+        summ, frame, _ = replay_portfolio(cal, P, PortfolioCfg(legs=legs, budget=TOTAL, fee_map=fee_map))
         # --- CSI300 sleeve: static vs take-profit ---
         tp_cfg = TakeProfitCfg(fee_buy=fee_map[CSI300_CODE], fee_redeem=.0005,
                                cap=cap_of[CSI300_CODE])
@@ -107,8 +110,8 @@ def main():
         s_tp, s_st = summarize(tp, cal), summarize(st, cal)
         # --- combined portfolio: static + sleeve delta ---
         combined = combine_sleeve(frame, st, tp)
-        m_comb = unit_metrics(combined, cal, 1500.)
-        flows = np.full(len(cal), 1500.)
+        m_comb = unit_metrics(combined, cal, TOTAL)
+        flows = np.full(len(cal), TOTAL)
         rows.append(dict(segment=seg, strategy="S0_static", twr_cagr=summ["twr_cagr"],
                          mdd=summ["mdd"], xirr=summ["xirr"], final=summ["final"],
                          invested=summ["invested"]))
