@@ -248,7 +248,7 @@ def main():
                 b = b_in.reindex(g.fold)
                 loss = (b.twr.to_numpy() - g.twr.to_numpy())
                 mdd_ok = (g.mdd.to_numpy() <= b.mdd.to_numpy() + 1e-12)
-                nev = ev0[(ev0.trial == trial) & ev0.kind.str.contains("SELL") & ev0.fold.str.startswith("inner")]
+                nev = ev0[(ev0.trial == trial) & ev0.kind.str.contains("SELL") & ev0.fold.str.startswith("inner")] if len(ev0) else pd.DataFrame(columns=["fold"])
                 recs.append({"trial": trial, "mdd_ok_share": float(np.mean(mdd_ok)),
                              "twr_loss_median": float(np.median(loss)),
                              "events": int(len(nev)), "folds_with_events": int(nev.fold.nunique()),

@@ -74,7 +74,7 @@ def momentum_score(series_map, codes, rf, cal):
             m[h:] = p[h:] / p[:-h] - 1 - (np.cumsum(rf)[h:] - np.cumsum(rf)[:-h])
             comp += np.where(np.isfinite(m), m, 0.); cnt += 1
         mom += comp / cnt; n += 1
-    return causal_pct(mom / n)
+    return causal_pct(pd.Series(mom / n).shift(1).to_numpy())
 
 
 def main():

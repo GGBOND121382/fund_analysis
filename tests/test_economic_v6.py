@@ -60,3 +60,22 @@ class TestEconomicV6(unittest.TestCase):
         self.assertTrue(any(k=="SL_SELL" for _,k,_,_ in r["events"]))
         # When NAV is constant, wealth must increase by the entire external flow.
         self.assertTrue(np.allclose(np.diff(r["wealth"][-30:]),100.))
+
+    def test_v4_tier_pairs_fold_and_excludes_outer_events(self):
+        from scripts.timing_v4_recovery import tiers
+        rows=[]
+        for f in ("inner1","inner2","inner3"):
+            rows.extend([dict(asset="x",family="TP0",trial="TP0_SL0",fold=f,twr=.04,mdd=.05),
+                         dict(asset="x",family="SL1",trial="test",fold=f,twr=.039,mdd=.03)])
+        r=pd.DataFrame(rows)
+        ev=pd.DataFrame([dict(asset="x",trial="test",kind="SL_SELL",fold=f)
+                         for f in ("inner1","inner1","inner2","outer1")])
+        import json
+        out=tiers(r,ev)
+        v=json.loads(out.iloc[0].bal_25bp)
+        self.assertAlmostEqual(v["dR_median"],-.001)
+        self.assertAlmostEqual(v["dD_median"],.02)
+        self.assertEqual(v["events"],3)
+        self.assertEqual(v["inner_folds_with_events"],2)
+        out=tiers(r,ev[ev.fold.str.startswith("outer")])
+        self.assertEqual(out.iloc[0].bal_25bp,"null")

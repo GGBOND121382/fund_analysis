@@ -21,7 +21,8 @@ def forward_samples(nav, signal, rf, months, nav_lag=1):
     nav = nav[nav > 0]
     rf = rf.sort_index()
     rf = rf[~rf.index.duplicated(keep="last")]
-    rf = rf[np.isfinite(rf) & (rf > -1)]
+    # Preserve missing RF observations in the reference calendar; do not turn
+    # missing daily risk-free returns into implicit zero returns.
     signal = signal.dropna().sort_index()
     signal = signal[~signal.index.duplicated(keep="last")]
     if nav.empty or rf.empty or signal.empty:
@@ -44,7 +45,8 @@ def forward_samples(nav, signal, rf, months, nav_lag=1):
         if avail_i >= len(rf):
             continue
         rates = rf.loc[(rf.index > start) & (rf.index <= end)]
-        if len(rates) == 0 or start < rf.index[0] or end > rf.index[-1]:
+        if (len(rates) == 0 or start < rf.index[0] or end > rf.index[-1]
+                or not np.isfinite(rates.to_numpy()).all() or (rates <= -1).any()):
             continue
         y = np.log(nav.iloc[b] / nav.iloc[a]) - np.log1p(rates.to_numpy()).sum()
         x = float(signal.iloc[k])
@@ -109,8 +111,9 @@ def event_study(nav, rf, dates, horizons=(5,10,20,60,120), fee_buy=0., fee_sell=
             if i+h>=len(nav):
                 continue
             end=nav.index[i+h]
-            rates=rf.loc[(rf.index>t)&(rf.index<=end)].dropna()
-            if t<rf.index.min() or end>rf.index.max() or rates.empty:
+            rates=rf.loc[(rf.index>t)&(rf.index<=end)]
+            if (t<rf.index.min() or end>rf.index.max() or rates.empty
+                    or not np.isfinite(rates.to_numpy()).all() or (rates<=-1).any()):
                 continue
             asset=float(nav.iloc[i+h]/nav.iloc[i]-1)
             cash=float(np.prod(1+rates)-1)
