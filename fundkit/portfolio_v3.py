@@ -26,6 +26,19 @@ class FundLeg:
 
 
 @dataclass
+class RebalanceCfg:
+    """Existing-holdings threshold rebalancing (sells allowed).
+    Decision uses lagged marks only; sells execute at the current observed NAV,
+    proceeds settle to cash after settle_days and are redeployed by the normal
+    new-money gap logic. New money is always used first (cash-flow correction);
+    a sleeve is only sold when it remains overweight after today's buys."""
+    mode: str = "off"            # off | sell_threshold
+    threshold: float = np.inf    # relative deviation trigger, e.g. 0.20 = 20% of target
+    max_sell_frac: float = 1.0   # per-event cap on the excess reduction
+    check_interval: int = 1      # sessions between checks (21 ~ monthly)
+
+
+@dataclass
 class PortfolioCfg:
     legs: list
     budget: float                # external daily inflow B (includes fixed 305)
@@ -41,6 +54,8 @@ class PortfolioCfg:
     fee_redeem: float = .0005
     fee_map: dict | None = None  # per-code buy fee override (decimal); else fee_buy
     settle_days: int = 3
+    rebalance_cfg: RebalanceCfg | None = None  # existing-holdings rebalancing
+    target_weights_t: dict | None = None       # sleeve -> per-day causal target weight array
 
 
 def _risk_level(dd, mode):
@@ -119,7 +134,14 @@ def replay_portfolio(calendar, prices: dict, cfg: PortfolioCfg):
             # money still deploys at base weights.
             scores = {k: (0. if not np.isfinite(v) else v) for k, v in scores.items()}
             if True:
-                base = pd.Series(cfg.dyn_weights, dtype=float)
+                if cfg.target_weights_t is not None:
+                    # per-day causal targets (built by the caller from lagged data)
+                    base = pd.Series({s: (cfg.target_weights_t[s][i]
+                                          if np.isfinite(cfg.target_weights_t[s][i])
+                                          else cfg.dyn_weights[s])
+                                      for s in dyn_sleeves}, dtype=float)
+                else:
+                    base = pd.Series(cfg.dyn_weights, dtype=float)
                 raw = base * (1 + cfg.dynamic_lambda * pd.Series(scores))
                 if (raw > 0).all():
                     w = raw / raw.sum()
@@ -164,6 +186,53 @@ def replay_portfolio(calendar, prices: dict, cfg: PortfolioCfg):
                 exec_buys[l.code] = b
                 fee = cfg.fee_map.get(l.code, cfg.fee_buy) if cfg.fee_map else cfg.fee_buy
                 lots[l.code].append((b * (1 - fee) / p, b))
+        # ---- existing-holdings threshold rebalancing (sells) ----
+        rc = cfg.rebalance_cfg
+        if rc is not None and rc.mode == "sell_threshold" and i % max(1, rc.check_interval) == 0:
+            tgt_w = cfg.target_weights_t or cfg.dyn_weights
+            if tgt_w:
+                # decision values at lagged marks, after today's buys
+                dv = {l.code: sum(q for q, _ in lots[l.code]) * marks[l.code][j]
+                      if j >= 0 else 0. for l in legs}
+                dtot = sum(v for v in dv.values() if np.isfinite(v)) + cash + sum(a for _, a in pending)
+                if dtot > 0:
+                    sleeve_val = {}
+                    for l in legs:
+                        if np.isfinite(dv[l.code]):
+                            sleeve_val[l.sleeve] = sleeve_val.get(l.sleeve, 0.) + dv[l.code]
+                    for s, w0 in tgt_w.items():
+                        w_s = w0
+                        if cfg.target_weights_t is not None and np.isfinite(cfg.target_weights_t[s][i]):
+                            w_s = cfg.target_weights_t[s][i]
+                        cur = sleeve_val.get(s, 0.)
+                        if w_s <= 0 or cur <= dtot * w_s * (1 + rc.threshold):
+                            continue
+                        excess = (cur - dtot * w_s) * rc.max_sell_frac
+                        for l in [l for l in legs if l.sleeve == s]:
+                            p = prices[l.code][i]
+                            lv = dv[l.code]
+                            if not np.isfinite(p) or not np.isfinite(lv) or lv <= 0 or excess <= 1e-10:
+                                continue
+                            amt = excess * lv / cur  # pro-rata across sleeve legs
+                            qty_sell = amt / p
+                            left = qty_sell
+                            newlots = []
+                            for q, c in lots[l.code]:  # FIFO redemption
+                                take = min(q, left)
+                                if take > 0:
+                                    left -= take
+                                    if q - take > 1e-15:
+                                        newlots.append((q - take, c * (q - take) / q))
+                                else:
+                                    newlots.append((q, c))
+                            lots[l.code] = newlots
+                            proceeds = amt * (1 - cfg.fee_redeem)
+                            pending.append((i + cfg.settle_days, proceeds))
+                            events.append({"date": cal[i], "kind": "REBAL_SELL",
+                                           "code": l.code, "amount": amt,
+                                           "proceeds": proceeds, "sleeve": s,
+                                           "weight": cur / dtot, "target": w_s})
+                            sold_today.add(l.code)
         value = {l.code: sum(q for q, _ in lots[l.code]) * marks[l.code][i] for l in legs}
         total = sum(v for v in value.values() if np.isfinite(v)) + cash + sum(a for _, a in pending)
         unit *= total / (prev + cfg.budget) if prev + cfg.budget > 0 else 1.
@@ -174,6 +243,7 @@ def replay_portfolio(calendar, prices: dict, cfg: PortfolioCfg):
         row.update({f"buy_{k}": v for k, v in exec_buys.items()})
         rows.append(row)
     frame = pd.DataFrame(rows)
+    events = pd.DataFrame(events)
     years = (cal[-1] - cal[0]).days / 365.2425
     twr = float(unit ** (1 / years) - 1)
     mdd = float(frame.drawdown.max())
@@ -187,5 +257,7 @@ def replay_portfolio(calendar, prices: dict, cfg: PortfolioCfg):
     summary = {"twr_cagr": twr, "xirr": xirr, "mdd": mdd, "final": float(prev),
                "invested": float(flows), "calmar": twr / mdd if mdd > 0 else np.nan,
                "mean_cash_share": float((frame.cash / frame.value).mean()),
-               "risk_days": int((frame.risk_level > 0).sum())}
+               "risk_days": int((frame.risk_level > 0).sum()),
+               "n_rebal_sells": int((events.kind == "REBAL_SELL").sum()) if len(events) else 0,
+               "rebal_sell_amount": float(events.loc[events.kind == "REBAL_SELL", "amount"].sum()) if len(events) else 0.}
     return summary, frame, events
