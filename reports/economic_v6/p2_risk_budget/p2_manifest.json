@@ -1,0 +1,20 @@
+{
+  "train": [
+    "2024-04-15",
+    "2025-06-30"
+  ],
+  "test": [
+    "2025-07-01",
+    "2026-12-11"
+  ],
+  "mdd_budget": 0.04,
+  "status": "PSEUDO_OOS",
+  "notes": [
+    "Part A uses long-history fund proxies per sleeve; not the actual 16-fund portfolio.",
+    "Part B selection uses train only; infeasible-under-4% is reported, never relaxed.",
+    "Vol overlays: no leverage (scale capped at 1); EWMA decay by train QLIKE.",
+    "Rebalance sells: lagged-mark decision, current-NAV execution, 3-session settle, per-fund fees.",
+    "Risk-matched static control frozen from train mean exposure.",
+    "All windows already inspected historically: pseudo-OOS, no live recommendation."
+  ]
+}

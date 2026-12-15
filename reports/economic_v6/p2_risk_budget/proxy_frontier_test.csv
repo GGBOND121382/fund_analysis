@@ -1,0 +1,2 @@
+status,scale,train_cagr,train_mdd,test_cagr,test_mdd,baseline_test_cagr,baseline_test_mdd,n_train,n_test
+PROXY_ONLY,1.0,0.04874417876340309,0.03775465534966238,0.1226741177770383,0.0383414335288661,0.1226741177770383,0.0383414335288661,780,680

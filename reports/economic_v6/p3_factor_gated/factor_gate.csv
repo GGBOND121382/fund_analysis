@@ -1,0 +1,78 @@
+asset,factor,horizon,n,r2_oos,rank_ic,verdict,reason
+active_001069,M_126,6,24,0.10489124809107,-0.4939130434782608,REJECT,rank_ic=-0.494 wrong sign
+active_001069,M_252,6,24,0.0796634922105534,-0.3565217391304348,REJECT,rank_ic=-0.357 wrong sign
+active_001069,M_63,6,24,0.0317777433383127,-0.488695652173913,REJECT,rank_ic=-0.489 wrong sign
+active_001069,V_erp,6,24,-0.1656085864616205,-0.2513043478260869,REJECT,r2_oos=-0.166<=0 vs historical mean
+active_001069,relative_126,6,24,0.0537375006782163,-0.5043478260869565,REJECT,rank_ic=-0.504 wrong sign
+active_001148,M_126,6,24,0.0,0.2930434782608695,REJECT,r2_oos=0.000<=0 vs historical mean
+active_001148,M_252,6,24,0.0,0.2930434782608695,REJECT,r2_oos=0.000<=0 vs historical mean
+active_001148,M_63,6,24,0.0,0.2930434782608695,REJECT,r2_oos=0.000<=0 vs historical mean
+active_001148,V_erp,6,24,-0.4268321880523211,0.5339130434782609,REJECT,r2_oos=-0.427<=0 vs historical mean
+active_001148,relative_126,6,24,-0.0560336013019582,0.2773913043478261,REJECT,r2_oos=-0.056<=0 vs historical mean
+active_002597,M_126,6,24,-0.0258649022007393,-0.7660869565217391,REJECT,r2_oos=-0.026<=0 vs historical mean
+active_002597,M_252,6,24,-0.0008834844240332,-0.648695652173913,REJECT,r2_oos=-0.001<=0 vs historical mean
+active_002597,M_63,6,24,-0.0295827498887073,-0.8,REJECT,r2_oos=-0.030<=0 vs historical mean
+active_002597,V_erp,6,24,-0.0495350263825806,-0.6182608695652174,REJECT,r2_oos=-0.050<=0 vs historical mean
+active_002597,relative_126,6,24,0.0,-0.6365217391304347,REJECT,r2_oos=0.000<=0 vs historical mean
+active_002849,M_126,6,24,0.0,-0.577391304347826,REJECT,r2_oos=0.000<=0 vs historical mean
+active_002849,M_252,6,24,0.0,-0.577391304347826,REJECT,r2_oos=0.000<=0 vs historical mean
+active_002849,M_63,6,24,0.0,-0.577391304347826,REJECT,r2_oos=0.000<=0 vs historical mean
+active_002849,V_erp,6,24,-0.1266344266739489,-0.2826086956521739,REJECT,r2_oos=-0.127<=0 vs historical mean
+active_002849,relative_126,6,24,0.0,-0.577391304347826,REJECT,r2_oos=0.000<=0 vs historical mean
+active_003026,M_126,6,24,0.1656568560413279,-0.2234782608695652,REJECT,rank_ic=-0.223 wrong sign
+active_003026,M_252,6,24,0.0001368203320197,-0.0330434782608695,REJECT,rank_ic=-0.033 wrong sign
+active_003026,M_63,6,24,0.0648398186184258,-0.3869565217391304,REJECT,rank_ic=-0.387 wrong sign
+active_003026,V_erp,6,24,-0.3187657295578381,-0.1060869565217391,REJECT,r2_oos=-0.319<=0 vs historical mean
+active_003026,relative_126,6,24,-0.0562980632631042,-0.0643478260869565,REJECT,r2_oos=-0.056<=0 vs historical mean
+active_004496,M_126,6,24,0.0,-0.4304347826086956,REJECT,r2_oos=0.000<=0 vs historical mean
+active_004496,M_252,6,24,0.0,-0.4304347826086956,REJECT,r2_oos=0.000<=0 vs historical mean
+active_004496,M_63,6,24,0.0,-0.4304347826086956,REJECT,r2_oos=0.000<=0 vs historical mean
+active_004496,V_erp,6,24,-0.461672268238908,0.3452173913043478,REJECT,r2_oos=-0.462<=0 vs historical mean
+active_004496,relative_126,6,24,0.0,-0.4304347826086956,REJECT,r2_oos=0.000<=0 vs historical mean
+csi300,M_126,6,24,-0.00017795385603,-0.4973913043478261,REJECT,r2_oos=-0.000<=0 vs historical mean
+csi300,M_252,6,24,0.0019397334799601,-0.3713043478260869,REJECT,rank_ic=-0.371 wrong sign
+csi300,M_63,6,24,-0.0185069307254606,-0.5226086956521739,REJECT,r2_oos=-0.019<=0 vs historical mean
+csi300,V_erp,6,24,-0.6060398351759066,0.4573913043478261,REJECT,r2_oos=-0.606<=0 vs historical mean
+gold,M_126,6,24,-0.0357248389283333,-0.4113043478260869,REJECT,r2_oos=-0.036<=0 vs historical mean
+gold,M_252,6,24,0.0,-0.2426086956521739,REJECT,r2_oos=0.000<=0 vs historical mean
+gold,M_63,6,24,-0.0028857021122632,-0.2608695652173913,REJECT,r2_oos=-0.003<=0 vs historical mean
+nasdaq100,M_126,6,24,0.0,-0.811304347826087,REJECT,r2_oos=0.000<=0 vs historical mean
+nasdaq100,M_252,6,24,0.0,-0.811304347826087,REJECT,r2_oos=0.000<=0 vs historical mean
+nasdaq100,M_63,6,24,0.0,-0.811304347826087,REJECT,r2_oos=0.000<=0 vs historical mean
+nasdaq100,V_us_market_pe,6,24,0.0,-0.811304347826087,REJECT,r2_oos=0.000<=0 vs historical mean
+policy_new,M_126,6,0,,,UNVALIDATED,n=0<24 completed labels
+policy_new,M_252,6,0,,,UNVALIDATED,n=0<24 completed labels
+policy_new,M_63,6,0,,,UNVALIDATED,n=0<24 completed labels
+policy_new,V_yield,6,0,,,UNVALIDATED,n=0<24 completed labels
+policy_old,M_126,6,0,,,UNVALIDATED,n=0<24 completed labels
+policy_old,M_252,6,0,,,UNVALIDATED,n=0<24 completed labels
+policy_old,M_63,6,0,,,UNVALIDATED,n=0<24 completed labels
+policy_old,V_yield,6,10,0.2487942473801597,0.9030303030303032,UNVALIDATED,n=10<24 completed labels
+pure_new,M_126,6,24,0.0020137938671951,-0.5660869565217391,REJECT,rank_ic=-0.566 wrong sign
+pure_new,M_252,6,24,-0.3229711302583782,-0.5660869565217391,REJECT,r2_oos=-0.323<=0 vs historical mean
+pure_new,M_63,6,24,0.0082784179277339,-0.6634782608695652,REJECT,rank_ic=-0.663 wrong sign
+pure_new,V_yield,6,11,-0.2305561384885395,0.9454545454545454,UNVALIDATED,n=11<24 completed labels
+pure_old,M_126,6,24,0.0,-0.0321739130434782,REJECT,r2_oos=0.000<=0 vs historical mean
+pure_old,M_252,6,24,0.0,-0.0321739130434782,REJECT,r2_oos=0.000<=0 vs historical mean
+pure_old,M_63,6,24,0.0,-0.0321739130434782,REJECT,r2_oos=0.000<=0 vs historical mean
+pure_old,V_yield,6,11,0.2832781112373538,0.8727272727272727,UNVALIDATED,n=11<24 completed labels
+short_new,M_126,6,24,0.0002630894439487,0.0582608695652173,REJECT,phased non-overlapping IC median wrong sign
+short_new,M_252,6,24,-0.1537729879074185,0.0582608695652173,REJECT,r2_oos=-0.154<=0 vs historical mean
+short_new,M_63,6,24,0.0,0.0582608695652173,REJECT,r2_oos=0.000<=0 vs historical mean
+short_new,V_yield,6,11,-1.7705632158538211,-0.3636363636363636,UNVALIDATED,n=11<24 completed labels
+short_new,credit_spread,6,11,0.1816719332914123,-0.1,UNVALIDATED,n=11<24 completed labels
+short_new,credit_spread_change20,6,10,0.0,-0.6121212121212121,UNVALIDATED,n=10<24 completed labels
+short_old,M_126,6,0,,,UNVALIDATED,n=0<24 completed labels
+short_old,M_252,6,0,,,UNVALIDATED,n=0<24 completed labels
+short_old,M_63,6,0,,,UNVALIDATED,n=0<24 completed labels
+short_old,V_yield,6,0,,,UNVALIDATED,n=0<24 completed labels
+short_old,credit_spread,6,0,,,UNVALIDATED,n=0<24 completed labels
+short_old,credit_spread_change20,6,0,,,UNVALIDATED,n=0<24 completed labels
+sp500,M_126,6,0,,,UNVALIDATED,n=0<24 completed labels
+sp500,M_252,6,0,,,UNVALIDATED,n=0<24 completed labels
+sp500,M_63,6,0,,,UNVALIDATED,n=0<24 completed labels
+sp500,V_us_market_pe,6,0,,,UNVALIDATED,n=0<24 completed labels
+sp500ew,M_126,6,0,,,UNVALIDATED,n=0<24 completed labels
+sp500ew,M_252,6,0,,,UNVALIDATED,n=0<24 completed labels
+sp500ew,M_63,6,0,,,UNVALIDATED,n=0<24 completed labels
+sp500ew,V_us_market_pe,6,0,,,UNVALIDATED,n=0<24 completed labels

@@ -1,0 +1,12 @@
+{
+  "status": "DATA_BLOCKED",
+  "reason": "No as-of holdings credit ratings, outlook changes, duration, style-drift or manager-change history in local cache.",
+  "rule": "Credit/fundamental deterioration may trigger a WARNING ONLY; never an automatic sell without verified as-of data.",
+  "required_evidence": [
+    "fund holdings as-of dates",
+    "issuer ratings/outlooks",
+    "duration and credit-spread exposure",
+    "manager change dates",
+    "style benchmark drift"
+  ]
+}

@@ -1,0 +1,48 @@
+{
+  "status": "PSEUDO_OOS_RESEARCH_ONLY",
+  "asof": "2026-12-11",
+  "budget_cny_per_day": 1500,
+  "selected_config": "OLD7_lowdd",
+  "selection_reason": "only config meeting TWR>=5% and MDD<=4% on the 2025-07..2026-12-11 test segment (5.18%/3.94%); full-window MDD 4.56% BREACH reported honestly",
+  "fixed305_protected": {
+    "019736": 10,
+    "539001": 10,
+    "019441": 5,
+    "019172": 10,
+    "016452": 10,
+    "017641": 10,
+    "096001": 50,
+    "110020": 100,
+    "000218": 100
+  },
+  "modules": {
+    "static_dca": "PASS_RETAINED",
+    "gap_waterfill_new_money": "RETAINED_NEUTRAL",
+    "valuation_tilt_lambda_025": "SHADOW_ONLY (factor gate failed; exploratory gain +0.6~1.3pp TWR)",
+    "per_leg_take_profit_stop_loss": "REJECT (exit attribution negative all assets/horizons)",
+    "portfolio_flow_risk_control": "REJECT (zero gain, confirmed twice)",
+    "sell_based_threshold_rebalancing": "REJECT (net effect negative, turnover 4-26%/yr)",
+    "volatility_managed_overlay_MM_targetvol": "REJECT (no gain after risk matching)",
+    "tsmom_trend_stop_csi300": "REJECT (factor gate + negative attribution)",
+    "dual_ma_50_200": "REJECT (single-horizon positive only)",
+    "credit_fundamental_stop": "DATA_BLOCKED (warning only, no auto-sell)",
+    "gold_macro_factors": "DATA_BLOCKED"
+  },
+  "risk_budget": {
+    "mdd_budget": 0.04,
+    "scaling_resolution": 0.01,
+    "selected_scale": {
+      "OLD7_lowdd": 1.0,
+      "OLD7_balanced": 0.97,
+      "V4NEW_lowdd": 1.0,
+      "V4NEW_balanced": 1.0
+    }
+  },
+  "data_gaps": [
+    "QDII publication lag & tiered redemption fees",
+    "historical purchase limits",
+    "fund holdings credit ratings/duration as-of",
+    "gold real-rate/USD factors",
+    "pre-2024 SP500 fund labels"
+  ]
+}

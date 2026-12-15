@@ -1,0 +1,21 @@
+{
+  "train": [
+    "2024-04-15",
+    "2025-06-30"
+  ],
+  "test": [
+    "2025-07-01",
+    "2026-12-11"
+  ],
+  "status": "PSEUDO_OOS",
+  "gates": {
+    "min_n": 24,
+    "rule": "r2_oos>0 AND hypothesized-sign rank IC AND phased IC median sign AND block-CI not straddling"
+  },
+  "notes": [
+    "TSMOM lookbacks fixed by literature {63,126,252}; dual-MA(50,200) benchmark; no grid search.",
+    "Lambda selection uses train segment only, predeclared MDD tolerance +0.5pp over static.",
+    "2024-2026 previously inspected: no result here is genuine OOS.",
+    "Negative mean exit advantage => exit timing destroys value vs holding cash-yield alternative."
+  ]
+}

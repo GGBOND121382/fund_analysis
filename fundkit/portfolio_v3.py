@@ -56,6 +56,7 @@ class PortfolioCfg:
     settle_days: int = 3
     rebalance_cfg: RebalanceCfg | None = None  # existing-holdings rebalancing
     target_weights_t: dict | None = None       # sleeve -> per-day causal target weight array
+    record_weights: bool = False               # record end-of-day sleeve weights (measurement only)
 
 
 def _risk_level(dd, mode):
@@ -200,10 +201,12 @@ def replay_portfolio(calendar, prices: dict, cfg: PortfolioCfg):
                     for l in legs:
                         if np.isfinite(dv[l.code]):
                             sleeve_val[l.sleeve] = sleeve_val.get(l.sleeve, 0.) + dv[l.code]
-                    for s, w0 in tgt_w.items():
-                        w_s = w0
-                        if cfg.target_weights_t is not None and np.isfinite(cfg.target_weights_t[s][i]):
-                            w_s = cfg.target_weights_t[s][i]
+                    for s in tgt_w:
+                        if cfg.target_weights_t is not None:
+                            arr = np.asarray(cfg.target_weights_t[s], dtype=float)
+                            w_s = float(arr[i]) if np.isfinite(arr[i]) else float((cfg.dyn_weights or {}).get(s, 0.))
+                        else:
+                            w_s = float(tgt_w[s])
                         cur = sleeve_val.get(s, 0.)
                         if w_s <= 0 or cur <= dtot * w_s * (1 + rc.threshold):
                             continue
@@ -241,6 +244,12 @@ def replay_portfolio(calendar, prices: dict, cfg: PortfolioCfg):
                "drawdown": 1 - unit / peak, "cash": cash,
                "risk_level": (int(flow_on) if cfg.risk_mode == "flow" else risk)}
         row.update({f"buy_{k}": v for k, v in exec_buys.items()})
+        if cfg.record_weights and total > 0:
+            sw = {}
+            for l in legs:
+                if np.isfinite(value[l.code]):
+                    sw[l.sleeve] = sw.get(l.sleeve, 0.) + value[l.code]
+            row.update({f"w_{k}": v / total for k, v in sw.items()})
         rows.append(row)
     frame = pd.DataFrame(rows)
     events = pd.DataFrame(events)
