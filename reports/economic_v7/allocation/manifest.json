@@ -1,0 +1,28 @@
+{
+  "status": "SEEN_HISTORY_RESEARCH",
+  "train": [
+    "2024-04-15",
+    "2025-06-30"
+  ],
+  "test": [
+    "2025-07-01",
+    "2026-12-11"
+  ],
+  "full": [
+    "2024-04-15",
+    "2026-12-11"
+  ],
+  "budget": 1500.0,
+  "grid": 20,
+  "absolute_return_or_mdd_gate": null,
+  "notes": [
+    "Fixed 305 amounts unchanged; only four adjustable sleeves searched.",
+    "Grid resolution computational, not fitted; repeat finer grid for stability.",
+    "Current-ranked pool retrospectively chosen; not historical investable.",
+    "Train-selected roles evaluated on test and full without selecting test winner.",
+    "Test starts fresh; full is continuous from training start.",
+    "Current fee/cap scenario; cash zero yield; no historical cap/fee claims.",
+    "Risk match approximate by individual-code mean exposures; report mismatch, not alpha proof.",
+    "Valuation lambdas exploratory; no automatic live promotion."
+  ]
+}
