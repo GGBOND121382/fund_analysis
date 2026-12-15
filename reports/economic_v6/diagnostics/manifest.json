@@ -1,0 +1,26 @@
+{
+  "cutoff": "2024-01-01",
+  "horizons": [
+    1,
+    3,
+    6,
+    12
+  ],
+  "momentum_lookbacks": [
+    63,
+    126,
+    252
+  ],
+  "min_train": [
+    24,
+    36
+  ],
+  "status": "RESEARCH_ONLY",
+  "notes": [
+    "Monthly overlapping labels; no independent-window claims.",
+    "All 2024+ observations previously inspected; pseudo-OOS only.",
+    "Static frontier is a common-date frictionless proxy, not 305-protected DCA execution.",
+    "Actual credit holdings, publication delays, cash yield and fee schedule require verification.",
+    "No automatic parameter promotion or trading recommendation."
+  ]
+}

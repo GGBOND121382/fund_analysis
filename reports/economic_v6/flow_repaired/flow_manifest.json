@@ -1,0 +1,15 @@
+{
+  "strategies": [
+    "A_static_oldfee",
+    "A_static_realfee",
+    "B_dynV_realfee",
+    "B_directV_realfee",
+    "C_waterfill",
+    "D_dynV_flow4",
+    "E_dynV_flow6",
+    "F_waterfill_flow4"
+  ],
+  "fee_source": "caps_asof front_fee (listed rate, conservative; channels often discount to 10%)",
+  "flow_rule": "dd>=D at yesterday close -> new money (non-fixed sleeves) to bond sleeves; recover at D/2; NO selling",
+  "note": "pseudo-OOS; per-leg TP/SL removed from candidate set (V4 P5 evidence)"
+}

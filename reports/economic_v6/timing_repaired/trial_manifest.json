@@ -1,0 +1,114 @@
+{
+  "hypotheses": {
+    "H1": "faster recovery r=1 + re-entry reduces missed rebound",
+    "H2": "milder f=0.25 lowers TWR sacrifice, smaller MDD gain",
+    "H3": "a=0.5 dominates a=0 for TWR at similar MDD",
+    "H4": "scheduled TP re-entry beats parking cash"
+  },
+  "grid": "V3 frozen grid + winner-centered recovery variants (bounded)",
+  "note": "pseudo-OOS; selection on inner folds, outer reported once",
+  "assets": {
+    "csi300": {
+      "status": "OK",
+      "code": "110020",
+      "first": "2017-10-13",
+      "last": "2026-12-11",
+      "winners": {
+        "TP2": "TP2_g0.1_d0.1_f0.25",
+        "TP2vol": "TP2vol_k1_f0.5",
+        "SL1": "SL1_H252_c1_f0.5",
+        "SL2vol": "SL2vol_k1_c1_f0.5",
+        "SL2fix": "SL2fix_d0.05_c1_f0.5"
+      }
+    },
+    "nasdaq100": {
+      "status": "OK",
+      "code": "539001",
+      "first": "2010-09-14",
+      "last": "2026-11-27",
+      "winners": {}
+    },
+    "sp500": {
+      "status": "EXPLORATORY_ONLY",
+      "code": "017641",
+      "first": "2023-04-06",
+      "last": "2026-12-10",
+      "winners": {}
+    },
+    "sp500ew": {
+      "status": "EXPLORATORY_ONLY",
+      "code": "096001",
+      "first": "2021-10-13",
+      "last": "2026-12-10",
+      "winners": {}
+    },
+    "gold": {
+      "status": "OK",
+      "code": "000218",
+      "first": "2017-10-13",
+      "last": "2026-12-11",
+      "winners": {}
+    },
+    "policy_bond": {
+      "status": "EXPLORATORY_ONLY",
+      "code": "008844",
+      "first": "2021-08-09",
+      "last": "2026-12-11",
+      "winners": {}
+    },
+    "short_bond": {
+      "status": "OK",
+      "code": "003078",
+      "first": "2017-10-13",
+      "last": "2026-12-11",
+      "winners": {}
+    },
+    "pure_bond": {
+      "status": "OK",
+      "code": "460008",
+      "first": "2017-10-13",
+      "last": "2026-12-11",
+      "winners": {
+        "TP1": "TP1_q0.1_f0.25"
+      }
+    },
+    "active_eq_002849": {
+      "status": "OK",
+      "code": "002849",
+      "first": "2017-10-13",
+      "last": "2026-12-11",
+      "winners": {}
+    },
+    "active_eq_002597": {
+      "status": "OK",
+      "code": "002597",
+      "first": "2017-10-13",
+      "last": "2026-12-11",
+      "winners": {
+        "SL1": "SL1_H126_c3_f0.1"
+      }
+    },
+    "active_eq_003026": {
+      "status": "OK",
+      "code": "003026",
+      "first": "2017-10-13",
+      "last": "2026-12-11",
+      "winners": {
+        "TP2vol": "TP2vol_k1_f0.1"
+      }
+    },
+    "active_eq_004496": {
+      "status": "OK",
+      "code": "004496",
+      "first": "2017-10-13",
+      "last": "2026-12-11",
+      "winners": {
+        "TP2": "TP2_g0.1_d0.05_f0.5",
+        "TP2vol": "TP2vol_k2_f0.5",
+        "SL1": "SL1_H63_c3_f0.5",
+        "SL2vol": "SL2vol_k1_c1_f0.5",
+        "SL2fix": "SL2fix_d0.05_c1_f0.5"
+      }
+    }
+  }
+}

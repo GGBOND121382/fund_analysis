@@ -1,0 +1,29 @@
+{
+  "B": 1500.0,
+  "e": 0.1,
+  "d": 0.1,
+  "models": [
+    "static",
+    "V",
+    "M",
+    "V+M",
+    "V+M+E"
+  ],
+  "lambdas": [
+    0,
+    0.1,
+    0.25,
+    0.5
+  ],
+  "windows": {
+    "recent_full": [
+      "2024-04-15",
+      "2026-12-11"
+    ],
+    "sleeve_long": [
+      "2021-10-15",
+      "2026-12-11"
+    ]
+  },
+  "note": "pseudo-OOS; scores causal 5y percentiles; PROXY factors"
+}
