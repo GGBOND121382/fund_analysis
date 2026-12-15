@@ -153,6 +153,10 @@ def run_trials(asset, trials, dates, P, val, rf, inner, outer):
         if len(ev):
             ev["date"] = pd.DatetimeIndex(dates)[ev.i]
             ev["asset"] = asset; ev["trial"] = name
+            ev["fold"] = "warmup_or_gap"
+            for part, folds in (("inner", inner), ("outer", outer)):
+                for k, (s, e) in enumerate(folds, 1):
+                    ev.loc[(ev.date > s) & (ev.date <= e), "fold"] = f"{part}{k}"
             events.append(ev)
     return pd.DataFrame(rows), (pd.concat(events) if events else pd.DataFrame()), stores
 
@@ -166,11 +170,12 @@ def tiers(res, events):
             recs = []
             for trial, g in gf.groupby("trial"):
                 b = base.reindex(g.fold)
-                dR = (g.twr - b.twr).to_numpy()
-                dD = (b.mdd - g.mdd).to_numpy()
-                ev = events[(events.asset == asset) & (events.trial == trial)] if len(events) else pd.DataFrame()
+                dR = g.twr.to_numpy() - b.twr.to_numpy()
+                dD = b.mdd.to_numpy() - g.mdd.to_numpy()
+                ev = events[(events.asset == asset) & (events.trial == trial) & events.fold.str.startswith("inner")] if len(events) else pd.DataFrame()
                 sells = ev[ev.kind.str.contains("SELL")] if len(ev) else pd.DataFrame()
                 recs.append({"asset": asset, "family": fam, "trial": trial,
+                             "valid_folds": int((np.isfinite(dR) & np.isfinite(dD)).sum()),
                              "dR_median": float(np.nanmedian(dR)), "dD_median": float(np.nanmedian(dD)),
                              "dR_worst": float(np.nanmin(dR)), "dD_worst": float(np.nanmin(dD)),
                              "events": int(len(sells)),
@@ -178,19 +183,19 @@ def tiers(res, events):
             cand = pd.DataFrame(recs)
             if cand.empty:
                 continue
-            seg = {"inner": cand[cand.trial.str.contains("__") | True]}
             inner = cand  # caller passes inner-only frame
-            valid = inner[(inner.events >= 3)]
+            valid = inner[(inner.events >= 3) & (inner.folds_with_events >= 2) &
+                          (inner.valid_folds >= 3) & np.isfinite(inner.dR_median) & np.isfinite(inner.dD_median)]
             def pick(mask, key, asc=False):
-                sub = valid[mask] if len(valid) else inner[mask]
+                sub = valid.loc[mask.reindex(valid.index, fill_value=False)]
                 if not len(sub):
                     return None
                 w = sub.sort_values(key, ascending=asc).iloc[0]
                 return {"trial": w.trial, "dR_median": w.dR_median, "dD_median": w.dD_median,
                         "dR_worst": w.dR_worst, "dD_worst": w.dD_worst, "events": int(w.events),
-                        "validated": bool(w.events >= 3)}
+                        "validated": True, "inner_folds_with_events": int(w.folds_with_events)}
             enh = pick(inner.dD_median >= -.005, "dR_median")
-            bal = {f"bal_{int(l*100)}bp": pick(inner.dR_median >= -l, "dD_median")
+            bal = {f"bal_{int(round(l*10000))}bp": pick(inner.dR_median >= -l, "dD_median")
                    for l in (0., .0025, .005, .01)}
             dfn = pick(pd.Series(True, index=inner.index), "dD_median")
             out.append({"asset": asset, "family": fam,
@@ -243,13 +248,13 @@ def main():
                 b = b_in.reindex(g.fold)
                 loss = (b.twr.to_numpy() - g.twr.to_numpy())
                 mdd_ok = (g.mdd.to_numpy() <= b.mdd.to_numpy() + 1e-12)
-                nev = ev0[(ev0.trial == trial) & ev0.kind.str.contains("SELL")]
+                nev = ev0[(ev0.trial == trial) & ev0.kind.str.contains("SELL") & ev0.fold.str.startswith("inner")]
                 recs.append({"trial": trial, "mdd_ok_share": float(np.mean(mdd_ok)),
                              "twr_loss_median": float(np.median(loss)),
-                             "events": int(len(nev)),
+                             "events": int(len(nev)), "folds_with_events": int(nev.fold.nunique()),
                              "calmar_median": float(np.median(np.where(g.mdd > 1e-9, g.twr / g.mdd, np.nan)))})
             cand = pd.DataFrame(recs)
-            ok = cand[(cand.mdd_ok_share > .5) & (cand.twr_loss_median <= .005) & (cand.events >= 3)]
+            ok = cand[(cand.mdd_ok_share > .5) & (cand.twr_loss_median <= .005) & (cand.events >= 3) & (cand.folds_with_events >= 2) & (len(inner) >= 3)]
             if not ok.empty:
                 winners[fam] = ok.sort_values("calmar_median", ascending=False).iloc[0].trial
         trials = dict(base_trials)

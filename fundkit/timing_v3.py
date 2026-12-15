@@ -3,8 +3,9 @@
 Spec: docs/KIMICODE_SELECTION_PARAMETER_OPTIMIZATION_20261212.md section 4.
 Single-asset daily replay with fixed external daily cashflow. Prices are the
 fund/index total-return series used for both signal and execution (economic
-simulation, marked as such). No lookahead: signals at day t use P<=t; orders
-execute at P_t (same-day NAV convention, consistent with long_dca replay).
+simulation, marked as such). Decision signals use the previous observed session (one calendar-session lag);
+orders execute at the current observed NAV. Actual publication delays and settlement
+remain proxy assumptions; this is not share-level accounting.
 
 State machines:
   TP1 valuation: armed when position gain>0; trigger when valuation
@@ -146,33 +147,35 @@ def simulate(dates, P, cfg: AssetCfg, val_pct=None, rf_daily=None):
         tp_pending = [x for x in tp_pending if x[0] > i]
         qty = sum(q for q, _ in lots); cost = sum(c for _, c in lots)
         value = qty * mark
-        gain = value / cost - 1 if cost > 0 else 0.
+        j = i - 1
+        signal_px = P[j] if j >= 0 else np.nan
+        fresh = tradable and j >= 0 and np.isfinite(signal_px) and j != prev_fresh
+        gain = qty * signal_px / cost - 1 if cost > 0 and np.isfinite(signal_px) else 0.
         scale = 1.
         # ---- stops ----
-        fresh = i != prev_fresh
         if cfg.sl1 or cfg.sl2:
             sig = None
             H = cfg.sl1.H if cfg.sl1 else 63
-            ma_h = _ma(P, i, H)
-            ma63 = _ma(P, i, 63)
+            ma_h = _ma(P, j, H)
+            ma63 = _ma(P, j, 63)
             if cfg.sl1:
-                m_h = P[i] / P[max(0, i - H)] - 1 - float(np.prod(1 + rf[max(0, i - H):i + 1]) - 1) if i >= H else None
-                cond = ma_h is not None and m_h is not None and P[i] < ma_h and m_h < 0
+                m_h = P[j] / P[j - H] - float(np.prod(1 + rf[j - H + 1:j + 1])) if j >= H else None
+                cond = ma_h is not None and m_h is not None and signal_px < ma_h and m_h < 0
                 sig = cond
-                recover_ok = ma_h is not None and P[i] >= ma_h
+                recover_ok = ma_h is not None and signal_px >= ma_h
             else:
-                h_peak = float(np.nanmax(P[:i + 1])) if np.isfinite(P[:i + 1]).any() else np.nan
-                D = 1 - px / h_peak
-                s60 = _sigma(P, i)
+                h_peak = float(np.nanmax(P[:j + 1])) if np.isfinite(P[:j + 1]).any() else np.nan
+                D = 1 - signal_px / h_peak
+                s60 = _sigma(P, j)
                 if cfg.sl2.k is not None:
                     thr = max(cfg.sl2.d_floor, cfg.sl2.k * (s60 or np.inf) * np.sqrt(20))
                 else:
                     thr = cfg.sl2.d_fixed
-                m63 = P[i] / P[max(0, i - 63)] - 1 - float(np.prod(1 + rf[max(0, i - 63):i + 1]) - 1) if i >= 63 else None
+                m63 = P[j] / P[j - 63] - float(np.prod(1 + rf[j - 63 + 1:j + 1])) if j >= 63 else None
                 cond = s60 is not None and m63 is not None and D >= thr and m63 < 0
                 sig = cond
                 if cfg.sl2.recover == "ma63":
-                    recover_ok = ma63 is not None and P[i] >= ma63
+                    recover_ok = ma63 is not None and signal_px >= ma63
                 else:
                     thr_r = thr / 2
                     recover_ok = D <= thr_r
@@ -196,17 +199,17 @@ def simulate(dates, P, cfg: AssetCfg, val_pct=None, rf_daily=None):
                         release_left = cash_reserve; release_days_left = cfg.release_days
             scale = sl_cfg.a if stop else 1.
         # ---- take profits (only when not in stop and profitable) ----
-        if not stop and qty > 0 and gain > 0:
+        if fresh and not stop and qty > 0 and gain > 0:
             sell_frac = 0.; tp_kind = None
-            if cfg.tp1 and vp is not None and np.isfinite(vp[i]):
-                lo = max(0, i - cfg.tp1.window + 1)
-                hist = vp[lo:i]
+            if cfg.tp1 and vp is not None and np.isfinite(vp[j]):
+                lo = max(0, j - cfg.tp1.window + 1)
+                hist = vp[lo:j]
                 hist = hist[np.isfinite(hist)]
                 if len(hist) >= cfg.tp1.min_obs // 5:
-                    p_now = float((hist < vp[i]).mean())
+                    p_now = float((hist < vp[j]).mean())
                     if tp1_lock:
                         # weekly readings approximated by fresh-flag groups of 5
-                        if p_now >= cfg.tp1.q + cfg.tp1.rearm_margin and i % 5 == 0:
+                        if p_now >= cfg.tp1.q + cfg.tp1.rearm_margin and j % 5 == 0:
                             tp1_rearm_count += 1
                             if tp1_rearm_count >= cfg.tp1.rearm_weeks:
                                 tp1_lock = False; tp1_rearm_count = 0
@@ -215,17 +218,17 @@ def simulate(dates, P, cfg: AssetCfg, val_pct=None, rf_daily=None):
                         tp1_lock = True; tp1_rearm_count = 0
             if cfg.tp2 and tradable:
                 if not armed and gain >= cfg.tp2.g0:
-                    armed = True; peak = px
+                    armed = True; peak = signal_px
                 if armed:
-                    peak = max(peak, px)
-                    dd = 1 - px / peak
-                    ma63 = _ma(P, i, 63)
+                    peak = max(peak, signal_px)
+                    dd = 1 - signal_px / peak
+                    ma63 = _ma(P, j, 63)
                     if cfg.tp2.k is not None:
-                        s60 = _sigma(P, i)
+                        s60 = _sigma(P, j)
                         thr = max(cfg.tp2.d_min, cfg.tp2.k * (s60 or np.inf) * np.sqrt(20))
                     else:
                         thr = cfg.tp2.d
-                    ok_trend = (ma63 is not None and px < ma63) if cfg.tp2.trend_confirm else True
+                    ok_trend = (ma63 is not None and signal_px < ma63) if cfg.tp2.trend_confirm else True
                     if dd >= thr and ok_trend:
                         sell_frac = max(sell_frac, cfg.tp2.f)
                         tp_kind = "TP2" if tp_kind is None else "TP1+TP2"
@@ -241,6 +244,7 @@ def simulate(dates, P, cfg: AssetCfg, val_pct=None, rf_daily=None):
         daily_amt = (cfg.buy_daily[i] if isinstance(cfg.buy_daily, np.ndarray)
                      else cfg.buy_daily)
         buy = daily_amt * scale
+        cash_reserve += daily_amt - buy  # uninvested external flow remains an asset
         if tradable and release_days_left > 0:
             extra = release_left / release_days_left
             usable = min(extra, cash_reserve)
@@ -262,7 +266,8 @@ def simulate(dates, P, cfg: AssetCfg, val_pct=None, rf_daily=None):
                 # fund not trading this day: keep the money in sleeve cash
                 # (not redeployed later; same convention as portfolio_v3)
                 cash_reserve += buy
-        prev_fresh = i
+        if fresh:
+            prev_fresh = j
         qty = sum(q for q, _ in lots)
         wealth.append(qty * mark + cash_reserve + sum(a for _, a in pending)
                       + sum(a for _, a in tp_pending) + sum(s[1] for s in tp_schedules))

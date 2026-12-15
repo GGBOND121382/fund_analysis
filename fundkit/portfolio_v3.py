@@ -35,6 +35,8 @@ class PortfolioCfg:
     risk_mode: str = "off"       # off | old (8/10/12) | target (2/4) | flow
     risk_dd: float = .04         # flow mode: trigger drawdown, recover at risk_dd/2
     rebalance: bool = False      # gap waterfill to base weights even at lambda=0
+    allocation_mode: str = "gap" # gap | direct; direct isolates valuation-only new-money allocation
+    mark_lag: int = 1            # decision mark lag in calendar sessions; QDII needs publication-aware lag
     fee_buy: float = .0005
     fee_redeem: float = .0005
     fee_map: dict | None = None  # per-code buy fee override (decimal); else fee_buy
@@ -53,6 +55,8 @@ def replay_portfolio(calendar, prices: dict, cfg: PortfolioCfg):
     """prices: code -> np.ndarray aligned to calendar (NaN -> no buy that day).
     Valuation uses forward-filled marks; buys only on observed days.
     Returns (summary, daily frame, events)."""
+    if cfg.allocation_mode not in ("gap", "direct") or cfg.mark_lag < 1:
+        raise ValueError("causal mark_lag >= 1 and allocation_mode gap/direct required")
     n = len(cal := pd.DatetimeIndex(calendar))
     marks = {c: pd.Series(np.asarray(p, dtype=float)).ffill().to_numpy()
              for c, p in prices.items()}
@@ -68,8 +72,9 @@ def replay_portfolio(calendar, prices: dict, cfg: PortfolioCfg):
     for i in range(n):
         cash += sum(a for j, a in pending if j <= i)
         pending = [(j, a) for j, a in pending if j > i]
-        value = {l.code: sum(q for q, _ in lots[l.code]) * marks[l.code][i] for l in legs}
-        total = sum(v for v in value.values() if np.isfinite(v)) + cash + sum(a for _, a in pending)
+        # Order decisions use known marks, never today's execution NAV.
+        j = i - cfg.mark_lag
+        value = {l.code: (sum(q for q, _ in lots[l.code]) * marks[l.code][j] if j >= 0 else 0.) for l in legs}
         dd = 1 - unit / peak
         # ---- portfolio risk state ----
         tgt = _risk_level(dd, cfg.risk_mode)
@@ -128,7 +133,8 @@ def replay_portfolio(calendar, prices: dict, cfg: PortfolioCfg):
                         gaps[s] = max(0., w[s] * T - cur)
                     gsum = sum(gaps.values())
                     for s in dyn_sleeves:
-                        alloc = dyn_budget * (gaps[s] / gsum if gsum > 1e-12 else w[s])
+                        alloc = dyn_budget * (w[s] if cfg.allocation_mode == "direct" else
+                                              (gaps[s] / gsum if gsum > 1e-12 else w[s]))
                         sleeve_legs = [l for l in legs if l.sleeve == s]
                         for l in sleeve_legs:
                             buys[l.code] += alloc / len(sleeve_legs)

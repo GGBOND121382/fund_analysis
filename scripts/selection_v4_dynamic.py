@@ -53,7 +53,9 @@ def factor_score(fac, sleeve, factor, direction, cal):
     v = pd.to_numeric(g.value, errors="coerce") * direction
     pub = pd.to_datetime(g.published_at).dt.tz_localize(None).dt.normalize() + pd.Timedelta(days=1)
     s = pd.Series(v.to_numpy(), index=pd.DatetimeIndex(pub)).sort_index()
-    s = s.groupby(level=0).last().reindex(cal).ffill()
+    s = s.groupby(level=0).last().sort_index()
+    # Preserve publications on weekends/holidays; use latest publication at decision date.
+    s = s.reindex(s.index.union(cal)).sort_index().ffill().reindex(cal)
     return causal_pct(s.to_numpy())
 
 

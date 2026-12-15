@@ -33,6 +33,7 @@ STRATEGIES = [
     ("A_static_oldfee",  dict(fee="old")),
     ("A_static_realfee", dict(fee="real")),
     ("B_dynV_realfee",   dict(fee="real", dyn=.25)),
+    ("B_directV_realfee", dict(fee="real", dyn=.25, direct=True)),
     ("C_waterfill",      dict(fee="real", reb=True)),
     ("D_dynV_flow4",     dict(fee="real", dyn=.25, flow=.04)),
     ("E_dynV_flow6",     dict(fee="real", dyn=.25, flow=.06)),
@@ -78,6 +79,12 @@ def main():
         legs = [FundLeg(code=c, daily=v, sleeve=(sleeve_of.get(c) or f"fixed_{c}"),
                         group=(FIXED_GROUP.get(c) or ("china" if sleeve_of.get(c) == "active_new" else "bond")))
                 for c, v in legs_d.items()]
+        # Current limits are only a static scenario, not historical availability.
+        for leg in legs:
+            if leg.code in caps_df.index:
+                cap = pd.to_numeric(caps_df.loc[leg.code].daily_cap, errors="coerce")
+                if np.isfinite(cap) and cap >= 0:
+                    leg.cap = float(cap)
         fee_map = {}
         for c in legs_d:
             if c in caps_df.index:
@@ -101,6 +108,7 @@ def main():
                                     dyn_weights=dyn_w if (opt.get("dyn") or opt.get("reb")) else None,
                                     dyn_scores=S if (opt.get("dyn") or opt.get("reb")) else None,
                                     rebalance=bool(opt.get("reb")),
+                                    allocation_mode="direct" if opt.get("direct") else "gap",
                                     risk_mode="flow" if opt.get("flow") else "off",
                                     risk_dd=opt.get("flow", .04),
                                     fee_map=fm)
