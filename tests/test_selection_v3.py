@@ -104,3 +104,63 @@ class TestTimingV3(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TestPortfolioV4Flow(unittest.TestCase):
+    def _mk(self, **kw):
+        from fundkit.portfolio_v3 import FundLeg, PortfolioCfg, replay_portfolio
+        days = pd.date_range("2024-01-01", periods=400, freq="B")
+        # bond leg: flat; equity leg: rises, crashes 30%, recovers
+        Peq = np.r_[np.linspace(1, 1.4, 200), np.linspace(1.4, 0.98, 100), np.linspace(0.98, 1.6, 100)]
+        Pbd = np.linspace(1, 1.05, 400)
+        legs = [FundLeg(code="EQ", daily=50., sleeve="active_new", group="china"),
+                FundLeg(code="BD", daily=50., sleeve="policy_new", group="bond")]
+        P = {"EQ": Peq, "BD": Pbd}
+        cfg = PortfolioCfg(legs=legs, budget=100., **kw)
+        return replay_portfolio(days, P, cfg), days
+
+    def test_flow_redirects_and_recovers(self):
+        (s, frame, _), days = self._mk(risk_mode="flow", risk_dd=.05)
+        # risk triggered at some point (equity crash causes >5% portfolio dd)
+        self.assertGreater(int(frame.risk_level.sum()), 0)
+        # during risk-on days, equity leg receives nothing, bond gets all
+        on = frame.risk_level == 1
+        self.assertTrue((frame.loc[on, "buy_EQ"].fillna(0) == 0).all())
+        self.assertTrue((frame.loc[on, "buy_BD"].fillna(0) >= 100 - 1e-9).any())
+        # recovers by the end (equity rebound pulls dd below threshold/2)
+        self.assertEqual(int(frame.risk_level.iloc[-1]), 0)
+
+    def test_flow_off_by_default(self):
+        (s, frame, _), _ = self._mk()
+        self.assertEqual(int(frame.risk_level.sum()), 0)
+
+    def test_rebalance_waterfill_at_lambda0(self):
+        # rebalance=True must trigger waterfill even with dynamic_lambda=0
+        from fundkit.portfolio_v3 import FundLeg, PortfolioCfg, replay_portfolio
+        days = pd.date_range("2024-01-01", periods=300, freq="B")
+        Peq = np.linspace(1, 1.6, 300)   # equity outgrows -> waterfill should underweight it
+        Pbd = np.linspace(1, 1.02, 300)
+        legs = [FundLeg(code="EQ", daily=50., sleeve="active_new", group="china"),
+                FundLeg(code="BD", daily=50., sleeve="policy_new", group="bond")]
+        P = {"EQ": Peq, "BD": Pbd}
+        scores = {"active_new": np.zeros(300), "policy_new": np.zeros(300)}
+        w = {"active_new": .5, "policy_new": .5}
+        _, f0, _ = replay_portfolio(days, P, PortfolioCfg(legs=legs, budget=100.))
+        _, f1, _ = replay_portfolio(days, P, PortfolioCfg(
+            legs=legs, budget=100., dynamic_lambda=0., rebalance=True,
+            dyn_weights=w, dyn_scores=scores))
+        # waterfill directs more to the lagging bond sleeve than static 50/50
+        self.assertGreater(f1.buy_BD.sum(), f0.buy_BD.sum())
+        self.assertLess(f1.buy_EQ.sum(), f0.buy_EQ.sum())
+
+    def test_fee_map_overrides_default(self):
+        from fundkit.portfolio_v3 import FundLeg, PortfolioCfg, replay_portfolio
+        days = pd.date_range("2024-01-01", periods=100, freq="B")
+        P = {"EQ": np.linspace(1, 1.1, 100), "BD": np.linspace(1, 1.01, 100)}
+        legs = [FundLeg(code="EQ", daily=50., sleeve="active_new", group="china"),
+                FundLeg(code="BD", daily=50., sleeve="policy_new", group="bond")]
+        s0, _, _ = replay_portfolio(days, P, PortfolioCfg(legs=legs, budget=100.))
+        s1, _, _ = replay_portfolio(days, P, PortfolioCfg(
+            legs=legs, budget=100., fee_map={"EQ": .0015, "BD": .0}))
+        # higher equity fee, zero bond fee -> different final wealth
+        self.assertNotAlmostEqual(s0["final"], s1["final"], places=4)

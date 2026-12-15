@@ -32,9 +32,12 @@ class PortfolioCfg:
     dynamic_lambda: float = 0.   # 0 = static targets for new-money legs
     dyn_weights: dict | None = None   # sleeve -> base weight of NEW money
     dyn_scores: dict | None = None    # sleeve -> np.ndarray aligned to calendar
-    risk_mode: str = "off"       # off | old (8/10/12) | target (2/4)
+    risk_mode: str = "off"       # off | old (8/10/12) | target (2/4) | flow
+    risk_dd: float = .04         # flow mode: trigger drawdown, recover at risk_dd/2
+    rebalance: bool = False      # gap waterfill to base weights even at lambda=0
     fee_buy: float = .0005
     fee_redeem: float = .0005
+    fee_map: dict | None = None  # per-code buy fee override (decimal); else fee_buy
     settle_days: int = 3
 
 
@@ -57,6 +60,7 @@ def replay_portfolio(calendar, prices: dict, cfg: PortfolioCfg):
     pending = []
     unit = 1.; peak = 1.; prev = 0.; flows = 0.
     risk = 0; rec = 0
+    flow_on = False
     events = []
     rows = []
     legs = cfg.legs
@@ -78,19 +82,28 @@ def replay_portfolio(calendar, prices: dict, cfg: PortfolioCfg):
             rec = 0
         risk_mult = (1., .90, .75, .50)[risk] if cfg.risk_mode == "old" else \
                     ((1., .75, .50, .25)[risk] if cfg.risk_mode == "target" else 1.)
+        # flow mode: new-money-only drawdown control (no selling).
+        # trigger at dd >= risk_dd (yesterday's unit), recover at dd <= risk_dd/2
+        if cfg.risk_mode == "flow":
+            if not flow_on and dd >= cfg.risk_dd:
+                flow_on = True
+            elif flow_on and dd <= cfg.risk_dd / 2:
+                flow_on = False
         # ---- timing sells per leg are handled outside this engine (sleeve-level
         # timing_v3 sims combined additively for fixed-allocation variants) ----
         sold_today = set()
         # ---- dynamic weights ----
         cash += cfg.budget; flows += cfg.budget
         buys = {l.code: l.daily for l in legs}
-        if cfg.risk_mode != "off" and risk > 0:
+        if cfg.risk_mode in ("old", "target") and risk > 0:
             for l in legs:
                 if l.group != "bond":
                     buys[l.code] *= risk_mult
         # dynamic new-money allocation: sleeves in dyn_weights drop their static
         # daily amount and receive today's new-money budget by gap waterfill.
-        if dyn_sleeves and cfg.dynamic_lambda > 0:
+        # rebalance=True runs the same waterfill at lambda=0 (explicit
+        # flow-based rebalancing to base weights).
+        if dyn_sleeves and (cfg.dynamic_lambda > 0 or cfg.rebalance):
             fixed_daily = sum(l.daily for l in legs if l.sleeve not in dyn_sleeves)
             dyn_budget = max(0., cfg.budget - fixed_daily)
             for l in legs:
@@ -119,6 +132,18 @@ def replay_portfolio(calendar, prices: dict, cfg: PortfolioCfg):
                         sleeve_legs = [l for l in legs if l.sleeve == s]
                         for l in sleeve_legs:
                             buys[l.code] += alloc / len(sleeve_legs)
+        if cfg.risk_mode == "flow" and flow_on:
+            # redirect NEW-money non-bond sleeves to new-money bond sleeves
+            # (fixed 305 legs keep buying; no existing holding is sold)
+            nb = [l for l in legs if l.group != "bond" and not l.sleeve.startswith("fixed_")]
+            bd = [l for l in legs if l.group == "bond" and not l.sleeve.startswith("fixed_")]
+            bw = sum(buys[l.code] for l in bd)
+            redir = sum(buys[l.code] for l in nb)
+            for l in nb:
+                buys[l.code] = 0.
+            if bw > 1e-12:
+                for l in bd:
+                    buys[l.code] += redir * buys[l.code] / bw
         planned = sum(buys.values())
         if planned > cash + 1e-9:
             scale = cash / planned
@@ -131,13 +156,15 @@ def replay_portfolio(calendar, prices: dict, cfg: PortfolioCfg):
             if b > 1e-10 and np.isfinite(p) and l.code not in sold_today:
                 cash -= b; spent += b
                 exec_buys[l.code] = b
-                lots[l.code].append((b * (1 - cfg.fee_buy) / p, b))
+                fee = cfg.fee_map.get(l.code, cfg.fee_buy) if cfg.fee_map else cfg.fee_buy
+                lots[l.code].append((b * (1 - fee) / p, b))
         value = {l.code: sum(q for q, _ in lots[l.code]) * marks[l.code][i] for l in legs}
         total = sum(v for v in value.values() if np.isfinite(v)) + cash + sum(a for _, a in pending)
         unit *= total / (prev + cfg.budget) if prev + cfg.budget > 0 else 1.
         peak = max(peak, unit); prev = total
         row = {"date": cal[i], "value": total, "unit": unit,
-               "drawdown": 1 - unit / peak, "cash": cash, "risk_level": risk}
+               "drawdown": 1 - unit / peak, "cash": cash,
+               "risk_level": (int(flow_on) if cfg.risk_mode == "flow" else risk)}
         row.update({f"buy_{k}": v for k, v in exec_buys.items()})
         rows.append(row)
     frame = pd.DataFrame(rows)
