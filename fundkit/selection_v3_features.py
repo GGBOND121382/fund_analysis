@@ -44,6 +44,8 @@ def metrics_at(fa: FundArrays, t, horizon, market_days, rf_monthly):
     if w is None:
         return {"status": "NO_DATA"}
     start, end = w
+    if start >= len(fa.days) or end < start:
+        return {"status": "NO_DATA"}
     if fa.days[start] > t_ord - hd + START_TOLERANCE_DAYS:
         return {"status": "SHORT_HISTORY", "obs": int(end - start + 1)}
     n_obs = end - start + 1
@@ -67,8 +69,10 @@ def metrics_at(fa: FundArrays, t, horizon, market_days, rf_monthly):
     # L on complete months strictly inside the window.
     months = fa.monthly
     m0 = (pd.Timestamp(t) - pd.DateOffset(days=hd)).to_period("M")
-    m1 = pd.Timestamp(t).to_period("M")
-    sub = months.loc[(months.index > m0) & (months.index <= m1)]
+    m1 = pd.Timestamp(t).to_period("M") - 1
+    # Never use the eventual month-end NAV of the formation month.
+    sub = months.loc[(months.index >= m0) & (months.index <= m1)]
+    sub = sub.reindex(pd.period_range(m0, m1, freq="M"))
     r_m = sub / sub.shift(1) - 1
     r_m = r_m.dropna()
     # First month in window is complete only if prior month-end is observed.
