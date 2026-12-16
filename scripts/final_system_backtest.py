@@ -18,7 +18,9 @@ from scipy.optimize import brentq
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 from fundkit.final_strategy import (FINAL_PLAN, FIXED305, CSI300_CODE,
-                                    TakeProfitCfg, replay_csi300, summarize)
+                                    TakeProfitCfg, SL1_V4, SL1_SETTLE_DAYS,
+                                    SL1_RELEASE_DAYS, replay_csi300_combo,
+                                    summarize)
 from fundkit.portfolio_v3 import FundLeg, PortfolioCfg, replay_portfolio
 from scripts.selection_v4_dynamic import V_SRC, factor_score
 
@@ -100,49 +102,72 @@ def main():
         legs = [FundLeg(code=c, daily=v, sleeve=c, group="china", cap=cap_of[c])
                 for c, v in FINAL_PLAN.items()]
         summ, frame, _ = replay_portfolio(cal, P, PortfolioCfg(legs=legs, budget=TOTAL, fee_map=fee_map))
-        # --- CSI300 sleeve: static vs take-profit ---
+        # --- CSI300 sleeve: S0/S1/S2/S3 via the combined engine ---
         tp_cfg = TakeProfitCfg(fee_buy=fee_map[CSI300_CODE], fee_redeem=.0005,
                                cap=cap_of[CSI300_CODE])
-        tp = replay_csi300(cal, P[CSI300_CODE], score, 100., tp_cfg)
-        st = replay_csi300(cal, P[CSI300_CODE], score, 100.,
-                           TakeProfitCfg(fee_buy=fee_map[CSI300_CODE], fee_redeem=.0005,
-                                         cap=cap_of[CSI300_CODE], score_threshold=-np.inf))
-        s_tp, s_st = summarize(tp, cal), summarize(st, cal)
-        # --- combined portfolio: static + sleeve delta ---
-        combined = combine_sleeve(frame, st, tp)
-        m_comb = unit_metrics(combined, cal, TOTAL)
+        sleeves = {
+            "S0": replay_csi300_combo(cal, P[CSI300_CODE], score, 100.,
+                                      tp_cfg=TakeProfitCfg(score_threshold=-np.inf,
+                                                           fee_buy=fee_map[CSI300_CODE],
+                                                           fee_redeem=.0005,
+                                                           cap=cap_of[CSI300_CODE])),
+            "S1": replay_csi300_combo(cal, P[CSI300_CODE], score, 100., tp_cfg=tp_cfg),
+            "S2": replay_csi300_combo(cal, P[CSI300_CODE], score, 100.,
+                                      sl1_cfg=SL1_V4, settle_days=SL1_SETTLE_DAYS,
+                                      release_days=SL1_RELEASE_DAYS, reinvest=True),
+            "S3": replay_csi300_combo(cal, P[CSI300_CODE], score, 100., tp_cfg=tp_cfg,
+                                      sl1_cfg=SL1_V4, settle_days=SL1_SETTLE_DAYS,
+                                      release_days=SL1_RELEASE_DAYS, reinvest=True),
+        }
+        st = sleeves["S0"]
         flows = np.full(len(cal), TOTAL)
         rows.append(dict(segment=seg, strategy="S0_static", twr_cagr=summ["twr_cagr"],
                          mdd=summ["mdd"], xirr=summ["xirr"], final=summ["final"],
                          invested=summ["invested"]))
-        rows.append(dict(segment=seg, strategy="S1_take_profit", twr_cagr=m_comb["twr_cagr"],
-                         mdd=m_comb["mdd"], xirr=xirr_of(cal, combined[-1], flows),
-                         final=float(combined[-1]), invested=float(flows.sum())))
-        rows.append(dict(segment=seg, strategy="sleeve_csi300_static", **s_st))
-        rows.append(dict(segment=seg, strategy="sleeve_csi300_take_profit", **s_tp))
-        for e in tp["events"]:
-            events_all.append(dict(segment=seg, **e))
-        for w in tp["warnings"]:
-            warn_all.append(dict(segment=seg, **w))
-        print(seg, "static TWR=%.4f MDD=%.4f | TP TWR=%.4f MDD=%.4f | sleeve sells=%d"
-              % (summ["twr_cagr"], summ["mdd"], m_comb["twr_cagr"], m_comb["mdd"], s_tp["n_tp_sells"]), flush=True)
+        for name in ("S1", "S2", "S3"):
+            sl = sleeves[name]
+            combined = frame["value"].to_numpy() - st["wealth"] + sl["wealth"]
+            m_comb = unit_metrics(combined, cal, TOTAL)
+            rows.append(dict(segment=seg, strategy=name, twr_cagr=m_comb["twr_cagr"],
+                             mdd=m_comb["mdd"], xirr=xirr_of(cal, combined[-1], flows),
+                             final=float(combined[-1]), invested=float(flows.sum()),
+                             n_tp=sum(1 for e in sl["events"] if e["kind"] == "TP_SELL"),
+                             n_sl=sum(1 for e in sl["events"] if e["kind"] == "SL_SELL")))
+            rows.append(dict(segment=seg, strategy=f"sleeve_csi300_{name}",
+                             **summarize(sl, cal),
+                             n_sl=sum(1 for e in sl["events"] if e["kind"] == "SL_SELL")))
+            for e in sl["events"]:
+                events_all.append(dict(segment=seg, strategy=name, **e))
+            for w in sl["warnings"]:
+                warn_all.append(dict(segment=seg, strategy=name, **w))
+        m_s2 = [r for r in rows if r["segment"] == seg and r["strategy"] == "S2"][0]
+        print(seg, "S0 TWR=%.4f MDD=%.4f | S2 TWR=%.4f MDD=%.4f | sleeve sl=%d"
+              % (summ["twr_cagr"], summ["mdd"], m_s2["twr_cagr"], m_s2["mdd"],
+                 m_s2["n_sl"]), flush=True)
     pd.DataFrame(rows).to_csv(a.out / "final_backtest.csv", index=False)
     pd.DataFrame(events_all).to_csv(a.out / "take_profit_events.csv", index=False)
     pd.DataFrame(warn_all).to_csv(a.out / "drawdown_warnings.csv", index=False)
     plan = pd.DataFrame([dict(code=c, daily_cny=v,
                               group=("fixed305" if c in FIXED305 else "new_money"),
-                              role=("csi300_take_profit" if c == CSI300_CODE else "static"))
+                              role=("csi300_sl1_stop_S2" if c == CSI300_CODE else "static"))
                          for c, v in FINAL_PLAN.items()])
     plan.to_csv(a.out / "final_daily_plan.csv", index=False)
     (a.out / "manifest.json").write_text(json.dumps(dict(
         status="SEEN_HISTORY_RESEARCH", train=TRAIN, test=TEST,
         plan=FINAL_PLAN,
+        csi300_strategy="S2",
+        sl1=dict(H=252, c=1, f=.25, r=1, a=1., settle_days=3, release_days=20,
+                 evidence="V4 H1 variant; joint grid: never worse than S0 in any "
+                          "window, sleeve long history TWR +0.54pp MDD -4.8pp"),
         take_profit=dict(vars(TakeProfitCfg()),
-                         evidence="V4 TP2 winner g0/f + H4 scheduled re-entry + decile valuation threshold; NO stop-loss (V4-V6 rejection evidence)"),
-        notes=["Sleeve-additive combination (V4 P5 convention).",
-               "Fees from caps_asof snapshot; redemption fee 0.05% flat scenario.",
+                         status="DEMOTED warning-only (never triggered after 2021-08; "
+                                "long-history effect slightly negative; S3 < S2)"),
+        notes=["Sleeve-additive combination validated to 1e-9 (consistency_check).",
+               "Fees from caps_asof snapshot; redemption fee 0.05% flat scenario; "
+               "SL settle 3d is a scenario assumption.",
                "All 2024+ results are seen history (pseudo-OOS).",
-               "No stop-loss anywhere; deep drawdowns raise manual warnings only."]), indent=2))
+               "Deep drawdowns raise manual warnings only; ERP extreme valuation "
+               "is a warning input, not a trade trigger."]), indent=2))
     return 0
 
 

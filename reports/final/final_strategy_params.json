@@ -1,0 +1,31 @@
+{
+  "version": "final-2026-12-joint",
+  "status": "SEEN_HISTORY_RESEARCH",
+  "daily_total_cny": 1500,
+  "plan": {
+    "019736": 10, "539001": 10, "019441": 5, "019172": 10, "016452": 10,
+    "017641": 10, "096001": 50, "110020": 100, "000218": 100,
+    "008844": 260, "003078": 260, "460008": 225,
+    "002849": 112.5, "002597": 112.5, "003026": 112.5, "004496": 112.5
+  },
+  "superseded": ["705/day core-satellite revision (reports/final_revision)"],
+  "csi300_strategy": "S2",
+  "sl1": {
+    "H": 252, "c": 1, "f": 0.25, "r": 1, "a": 1.0,
+    "settle_days": 3, "release_days": 20, "reinvest": true,
+    "source": "V4 H1 fast-recovery variant, frozen",
+    "evidence": "sleeve 2019-2026: TWR +0.54pp, MDD -4.8pp, Sortino +0.09; joint grid: never worse than S0 in any config/window"
+  },
+  "valuation_warning_only": {
+    "rule": "S1 ERP take-profit DEMOTED: no automatic trades",
+    "trigger": "trailing-5y ERP score <= -0.8 and position gain >= 10%",
+    "action": "manual review warning only"
+  },
+  "other_assets": "static DCA, no timing",
+  "optional_upgrades": {
+    "act500_bond800_eq": "1605/day, dominates default under S2 in all windows (smallest superweight)",
+    "act600_bond900_eq": "1805/day, largest improvement, thin in longest window"
+  },
+  "scenario_assumptions": ["SL redemption settle 3d", "redeem fee 0.05% flat",
+                           "caps from 2026-12-14 snapshot"]
+}

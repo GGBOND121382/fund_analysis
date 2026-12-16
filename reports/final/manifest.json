@@ -18,13 +18,24 @@
     "096001": 50,
     "110020": 100,
     "000218": 100,
-    "008844": 75.0,
-    "003078": 75.0,
-    "460008": 50.0,
-    "002849": 50.0,
-    "002597": 50.0,
-    "003026": 50.0,
-    "004496": 50.0
+    "008844": 260.0,
+    "003078": 260.0,
+    "460008": 225.0,
+    "002849": 112.5,
+    "002597": 112.5,
+    "003026": 112.5,
+    "004496": 112.5
+  },
+  "csi300_strategy": "S2",
+  "sl1": {
+    "H": 252,
+    "c": 1,
+    "f": 0.25,
+    "r": 1,
+    "a": 1.0,
+    "settle_days": 3,
+    "release_days": 20,
+    "evidence": "V4 H1 variant; joint grid: never worse than S0 in any window, sleeve long history TWR +0.54pp MDD -4.8pp"
   },
   "take_profit": {
     "score_threshold": -0.8,
@@ -35,12 +46,12 @@
     "fee_buy": 0.0005,
     "fee_redeem": 0.0005,
     "cap": Infinity,
-    "evidence": "V4 TP2 winner g0/f + H4 scheduled re-entry + decile valuation threshold; NO stop-loss (V4-V6 rejection evidence)"
+    "status": "DEMOTED warning-only (never triggered after 2021-08; long-history effect slightly negative; S3 < S2)"
   },
   "notes": [
-    "Sleeve-additive combination (V4 P5 convention).",
-    "Fees from caps_asof snapshot; redemption fee 0.05% flat scenario.",
+    "Sleeve-additive combination validated to 1e-9 (consistency_check).",
+    "Fees from caps_asof snapshot; redemption fee 0.05% flat scenario; SL settle 3d is a scenario assumption.",
     "All 2024+ results are seen history (pseudo-OOS).",
-    "No stop-loss anywhere; deep drawdowns raise manual warnings only."
+    "Deep drawdowns raise manual warnings only; ERP extreme valuation is a warning input, not a trade trigger."
   ]
 }

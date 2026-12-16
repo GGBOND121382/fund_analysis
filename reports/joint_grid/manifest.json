@@ -1,0 +1,83 @@
+{
+  "status": "SEEN_HISTORY_RESEARCH",
+  "windows": [
+    [
+      "2021-08-09",
+      "2026-12-11"
+    ],
+    [
+      "2024-04-15",
+      "2026-12-11"
+    ],
+    [
+      "2025-07-01",
+      "2026-12-11"
+    ]
+  ],
+  "n_configs": 641,
+  "strategies": [
+    "S0",
+    "S1",
+    "S2",
+    "S3"
+  ],
+  "consistency": [
+    {
+      "window": "2021-08-09..2026-12-11",
+      "config": "act600_bond900_eq",
+      "max_abs_diff": 9.313225746154785e-10,
+      "ok": true
+    },
+    {
+      "window": "2021-08-09..2026-12-11",
+      "config": "NAMED_final705",
+      "max_abs_diff": 4.656612873077393e-10,
+      "ok": true
+    },
+    {
+      "window": "2021-08-09..2026-12-11",
+      "config": "NAMED_old1500",
+      "max_abs_diff": 9.313225746154785e-10,
+      "ok": true
+    },
+    {
+      "window": "2024-04-15..2026-12-11",
+      "config": "act600_bond900_eq",
+      "max_abs_diff": 3.4924596548080444e-10,
+      "ok": true
+    },
+    {
+      "window": "2024-04-15..2026-12-11",
+      "config": "NAMED_final705",
+      "max_abs_diff": 1.1641532182693481e-10,
+      "ok": true
+    },
+    {
+      "window": "2024-04-15..2026-12-11",
+      "config": "NAMED_old1500",
+      "max_abs_diff": 2.3283064365386963e-10,
+      "ok": true
+    },
+    {
+      "window": "2025-07-01..2026-12-11",
+      "config": "act600_bond900_eq",
+      "max_abs_diff": 1.1641532182693481e-10,
+      "ok": true
+    },
+    {
+      "window": "2025-07-01..2026-12-11",
+      "config": "NAMED_final705",
+      "max_abs_diff": 5.820766091346741e-11,
+      "ok": true
+    },
+    {
+      "window": "2025-07-01..2026-12-11",
+      "config": "NAMED_old1500",
+      "max_abs_diff": 1.1641532182693481e-10,
+      "ok": true
+    }
+  ],
+  "runtime_s": 2277.504841566086,
+  "sl1": "H=252 c=1 f=.25 r=1 a=1 reinvest release20d (V4 frozen)",
+  "tp": "TakeProfitCfg frozen (75c7dfb)"
+}

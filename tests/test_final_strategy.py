@@ -8,11 +8,13 @@ from fundkit.final_strategy import (TakeProfitCfg, replay_csi300, summarize,
 class TestFinalStrategy(unittest.TestCase):
     def test_plan_amounts(self):
         self.assertAlmostEqual(sum(FIXED305.values()), 305.)
-        self.assertAlmostEqual(sum(NEW_MONEY.values()), 400.)
-        self.assertAlmostEqual(sum(FINAL_PLAN.values()), 705.)
-        # core-satellite: active equity total <= broad-index total (205)
-        active = sum(NEW_MONEY[c] for c in ("002849", "002597", "003026", "004496"))
-        self.assertLessEqual(active, 205.)
+        self.assertAlmostEqual(sum(NEW_MONEY.values()), 1195.)
+        self.assertAlmostEqual(sum(FINAL_PLAN.values()), 1500.)
+        # final executable CSI300 rule is S2 (V4 SL1 stop), S1 demoted
+        from fundkit.final_strategy import CSI300_STRATEGY, SL1_V4
+        self.assertEqual(CSI300_STRATEGY, "S2")
+        self.assertEqual((SL1_V4.H, SL1_V4.c, SL1_V4.f, SL1_V4.r, SL1_V4.a),
+                         (252, 1, 0.25, 1, 1.0))
         self.assertEqual(len(set(FINAL_PLAN)), len(FINAL_PLAN))
 
     def test_no_trigger_without_gain_or_score(self):

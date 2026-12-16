@@ -1,3 +1,7 @@
+> **2026-12 最终定稿提示**：本报告（705 方案）已被联合优化结果**废止**。
+> 最终方案为原 1500 元配置 + 沪深300 S2 止损，见 `reports/joint_grid/REPORT.md`
+> 与 `docs/FINAL_SYSTEM.md`。本文仅作历史过程存档。
+
 # 最终定投配置修订报告（2026-12）
 
 分支：`codex/economic-v7-20261215` ｜ 代码：`fundkit/final_strategy.py`、`scripts/final_alloc_revision.py`
