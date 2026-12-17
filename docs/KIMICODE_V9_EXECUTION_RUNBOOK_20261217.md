@@ -120,7 +120,7 @@ python -m unittest discover -s tests -p "test_timing_v4.py" -v
 python -m unittest discover -s tests -p "test_lot_accounting.py" -v
 ```
 
-必须核对 timing_v3 与 final_strategy 的全部 SL/TP 卖出分支均调用 fifo_redeem；不得残留按持仓比例削减每一笔 lot 的实现。FIFO 回归测试必须通过。
+必须核对 timing_v3 与 final_strategy 的全部 SL/TP 卖出分支均调用 fifo_redeem；不得残留按持仓比例削减每一笔 lot 的实现。FIFO 回归测试必须通过。timing_v4_recovery 的 risk-free 数据只允许对已知观测向前填充；资产交易日历上仍有缺失或非法值时必须 DATA_BLOCKED，不得 fillna(0)。
 
 之后仅对沪深300重跑冻结网格和恢复变体，原搜索范围不变：
 ```bash
