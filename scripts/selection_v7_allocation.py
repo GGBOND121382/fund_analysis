@@ -187,6 +187,11 @@ def main():
         gate["train_eligible"]=(gate.train_twr>=.05)&(gate.train_mdd<=.04)
         gate["historical_joint_pass"]=gate.train_eligible&(gate.test_mdd<=.04)&(gate.full_twr>=.05)&(gate.full_mdd<=.04)
         gate["status"]="PROXY_RESEARCH"
+        gate["train_selected"]=False
+        eligible=gate[gate.train_eligible]
+        if len(eligible):
+            chosen_id=eligible.sort_values(["train_twr","train_mdd"],ascending=[False,True]).index[0]
+            gate.loc[chosen_id,"train_selected"]=True
         gates.append(gate)
         ids=roles(stats)
         admissible=stats[gate.train_eligible]
@@ -226,7 +231,7 @@ def main():
     pd.DataFrame(dyn).to_csv(a.out/"risk_matched_valuation.csv",index=False)
     pd.DataFrame(blocked).to_csv(a.out/"blocked.csv",index=False)
     (a.out/"manifest.json").write_text(json.dumps(dict(status="SEEN_HISTORY_RESEARCH",train=TRAIN,test=TEST,full=FULL,
-       budget=a.budget,grid=a.grid,absolute_return_or_mdd_gate=dict(twr_min=.05,mdd_max=.04),target_status=target_status,live_status="UNVALIDATED",
+       budget=a.budget,grid=a.grid,absolute_return_or_mdd_gate=dict(twr_min=.05,mdd_max=.04),target_status=target_status,frozen_selection_status=("DATA_BLOCKED" if g.empty else "HISTORICAL_PROXY_PASS" if (g.train_selected & g.historical_joint_pass).any() else "NO_FEASIBLE_FROZEN_SELECTION"),live_status="UNVALIDATED",
        notes=["Fixed 305 amounts unchanged; only four adjustable sleeves searched.",
               "Grid resolution computational, not fitted; repeat finer grid for stability.",
               "Current-ranked pool retrospectively chosen; not historical investable.",

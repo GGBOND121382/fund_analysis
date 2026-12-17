@@ -69,8 +69,11 @@ def main():
 
     if a.state.exists():
         st = json.loads(a.state.read_text())
+        if st.get("mode") != "V8_S0_SHADOW":
+            raise SystemExit("Use a new shadow state file; V7 simulated holdings are not actual fills.")
     else:
         st = combo_initial_state()
+        st["mode"] = "V8_S0_SHADOW"
         if a.init_qty > 0:
             st["lots"] = [[a.init_qty, a.init_cost]]
     date = a.date

@@ -22,3 +22,9 @@ Use new output dirs, never overwrite V7. Before rerunning, run compileall and up
 
 ## Remaining blockers, do not promote
 Historical PIT universe and delisted funds; historical metadata/fee/limits and true publication timestamps; all-fund Top1/3/10 benchmark and missing outcome treatment; cross-currency and product ID audit; risk exposure / holdings and duration; real share accounting and settlement calendar; warm start without artificial purchases, daily state reconciliation; multiple nonoverlapping walk-forward folds and forward shadow data. No empirical evidence justifies changing M0 weights or S2 parameters now. Use Carhart 1997 persistence, Moskowitz/Ooi/Pedersen 2012 momentum, Kaminski/Lo 2014 stop loss, DeMiguel et al. 2009 simple allocation benchmark as hypotheses, not numerical parameter proofs. No new search grids.
+
+## Follow-up safeguards
+- New tests cover nonzero RF triggering, no same-day purchase, execution caps independent of TP, and missing RF. Daily shadow state cannot reuse V7 state; settlement uses session count in both batch and stepper. This is still a proxy, not actual fund settlement.
+- Corrected duplicate CSI300 costs in joint-grid reporting. Foreign-currency-named shares excluded from RMB comparison as a name-based conservative screen, not a complete currency metadata audit.
+- Separate frozen train-only representative result from ex-post historical grid coverage. No post-test substitution.
+- All tests and new experiments remain UNRUN here; the raw files are not available through this GitHub connection. S1 legacy replay is retained as V7 reference only; changed semantics are intentionally not numerically equivalent.

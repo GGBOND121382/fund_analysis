@@ -201,7 +201,7 @@ def main():
                              "act_total": act, "bond_total": bond, "bond_split": sp,
                              "budget": budget, **m,
                              "avg_cash_share": float(np.mean(cash_c / combined)),
-                             "costs": static_cost + sleeve_cost[s],
+                             "costs": static_cost - sleeve_cost["S0"] + sleeve_cost[s],
                              "n_tp": n_tp[s], "n_sl": n_sl[s],
                              "invested": budget * len(cal)})
         print(f"{wname} done {time.time()-t0:.0f}s", flush=True)

@@ -232,6 +232,8 @@ def replay_csi300_combo(dates, P, score, daily_buy,
     P = np.asarray(P, float)
     score = np.asarray(score, float)
     buys_amt = np.full(n, float(daily_buy)) if np.isscalar(daily_buy) else np.asarray(daily_buy, float)
+    if sl1_cfg is not None and rf_daily is None:
+        raise ValueError("SL1 requires explicit causal risk-free series")
     rf = np.zeros(n) if rf_daily is None else np.asarray(rf_daily, dtype=float)
     if rf.shape != (n,) or not np.isfinite(rf).all() or np.any(rf <= -1):
         raise ValueError("invalid risk-free series")
@@ -425,9 +427,14 @@ def combo_step(state, date, P_i, P_j, score_j, daily_buy,
     s["pending"] = [list(p) for p in state["pending"]]
     tradable = np.isfinite(P_i)
     # settle SL proceeds due today
-    due = sum(a for d, a in s["pending"] if d <= str(date))
+    # Research scenario: settlement counted in observed calendar sessions, not calendar days.
+    session = s.get("session", -1) + 1
+    if any(not isinstance(d, int) for d, _ in s["pending"]):
+        raise ValueError("legacy state: restart shadow replay with a new state file")
+    due = sum(a for d, a in s["pending"] if d <= session)
     s["cash"] += due
-    s["pending"] = [[d, a] for d, a in s["pending"] if d > str(date)]
+    s["pending"] = [[d, a] for d, a in s["pending"] if d > session]
+    s["session"] = session
     if reinvest and not s["stop"] and due > 0:
         s["release_left"] += due
         s["release_days_left"] = max(s["release_days_left"], release_days)
@@ -491,9 +498,7 @@ def combo_step(state, date, P_i, P_j, score_j, daily_buy,
         s["lots"] = [[q - q * ratio, c * (1 - ratio)] for q, c in s["lots"]
                      if q - q * ratio > 1e-15]
         proceeds = take * P_i * (1 - fee_redeem)
-        from datetime import datetime, timedelta
-        settle = (pd.Timestamp(date) + timedelta(days=settle_days)).strftime("%Y-%m-%d")
-        s["pending"].append([settle, proceeds])
+        s["pending"].append([session + settle_days, proceeds])
         advice["sell"] = float(take * P_i)
         advice["sell_kind"] = "SL_SELL"
         advice["reasons"].append(
@@ -559,8 +564,8 @@ def combo_step(state, date, P_i, P_j, score_j, daily_buy,
     hist.append(P_i if np.isfinite(P_i) else float("nan"))
     s["hist"] = hist[-(sl1_cfg.H + 1 if sl1_cfg else 64):]
     s["date"] = str(date)
-    advice["buy"] = float(exec_amt)
-    advice["release"] = float(sl_chunk)
+    advice["buy"] = float(exec_amt if tradable else 0.)
+    advice["release"] = float(sl_used if exec_amt > 1e-10 and tradable else 0.)
     advice["stop"] = s["stop"]
     dd = 1 - s["unit"] / s["peak"]
     if dd >= WARNING_DRAWDOWN:

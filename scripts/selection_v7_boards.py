@@ -40,6 +40,8 @@ def score_frame(path,meta):
     f=pd.read_csv(path,dtype={"code":str})
     z=f[f.status.eq("OK")].merge(meta,on="code",how="inner")
     z=z[z.eligible].copy()
+    # Unconverted foreign-currency shares are not comparable with RMB NAVs.
+    z=z[~z["name"].str.contains(r"美元|港元|港币|欧元|USD|HKD|EUR",case=False,regex=True,na=False)].copy()
     return z
 
 def cohort_scores(z):
@@ -88,10 +90,11 @@ def main():
                     fused=fused_scores(sc,hs,w)
                     if fused is not None:sets[tag+"_"+fn]=fused
             for label,s in sets.items():
-                if len(s)<10:continue
+                if len(s)<2:continue
                 for rule in RULES:
                     ranked=s.sort_values([rule,"code"],ascending=[False,True]).code.tolist()
                     for k in (1,3,10):
+                        if len(ranked)<k:continue
                         picks=ranked[:k]
                         for months in HOLDS:
                             end=f+pd.DateOffset(months=months)

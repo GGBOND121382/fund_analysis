@@ -51,22 +51,23 @@ class TestReferenceEquivalence(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cls.cal, cls.P, cls.score = _real_window()
+        daily = pd.read_csv(ROOT / "data/factors/daily.csv")
+        cls.rf = pd.to_numeric(daily.drop_duplicates("date").set_index(pd.to_datetime(daily.drop_duplicates("date").date)).risk_free_daily, errors="coerce").reindex(cls.cal).to_numpy()
 
-    def test_s1_matches_replay_csi300(self):
+    def test_s1_no_same_day_buy(self):
         cfg = TakeProfitCfg()
-        ref = replay_csi300(self.cal, self.P, self.score, 100., cfg)
         new = replay_csi300_combo(self.cal, self.P, self.score, 100., tp_cfg=cfg)
-        np.testing.assert_allclose(new["wealth"], ref["wealth"], rtol=0, atol=1e-8)
-        self.assertEqual([e["kind"] for e in new["events"]],
-                         [e["kind"] for e in ref["events"]])
+        for event in new["events"]:
+            if event["kind"] == "TP_SELL":
+                self.assertEqual(new["buys"][self.cal.get_loc(event["date"])], 0.)
 
     def test_s2_matches_timing_v3_sl1(self):
         new = replay_csi300_combo(self.cal, self.P, self.score, 100.,
                                   tp_cfg=None, sl1_cfg=SL1_V4,
-                                  settle_days=3, release_days=20, reinvest=True)
+                                  settle_days=3, release_days=20, reinvest=True, rf_daily=self.rf)
         ref = timing_simulate(self.cal, self.P, AssetCfg(
             code="110020", buy_daily=100., fee_buy=0.0005, fee_redeem=0.0005,
-            settle_days=3, sl1=SL1_V4, reinvest=True, release_days=20))
+            settle_days=3, sl1=SL1_V4, reinvest=True, release_days=20), rf_daily=self.rf)
         np.testing.assert_allclose(new["wealth"], ref["wealth"], rtol=0, atol=1e-6)
         refk = [k for _, k, _, _ in ref["events"]]
         newk = [e["kind"] for e in new["events"]]
@@ -84,12 +85,12 @@ class TestExecutionCorrectness(unittest.TestCase):
         dates, P, score = _synth()
         cfg = TakeProfitCfg()
         base = replay_csi300_combo(dates, P, score, 100., tp_cfg=cfg,
-                                   sl1_cfg=SL1_V4)
+                                   sl1_cfg=SL1_V4, rf_daily=np.zeros(len(P)))
         cut = 250
         P2 = P.copy()
         P2[cut:] *= 1.5  # future shock must not change the past
         alt = replay_csi300_combo(dates, P2, score, 100., tp_cfg=cfg,
-                                  sl1_cfg=SL1_V4)
+                                  sl1_cfg=SL1_V4, rf_daily=np.zeros(len(P)))
         np.testing.assert_allclose(alt["wealth"][:cut - 1], base["wealth"][:cut - 1],
                                    rtol=0, atol=1e-8)
         past = [e for e in base["events"] if e["date"] < dates[cut - 1]]
@@ -114,7 +115,7 @@ class TestExecutionCorrectness(unittest.TestCase):
         dates, P, score = _synth(n=600)
         P[100:] = np.linspace(P[99], P[99] * 0.6, 500)  # persistent downtrend
         r = replay_csi300_combo(dates, P, score, 100., sl1_cfg=SL1_V4,
-                                settle_days=3)
+                                settle_days=3, rf_daily=np.zeros(len(P)))
         sells = [e for e in r["events"] if e["kind"] == "SL_SELL"]
         self.assertTrue(sells, "synthetic downtrend must trigger SL1")
         i0 = int(np.searchsorted(dates, sells[0]["date"]))
@@ -126,7 +127,7 @@ class TestExecutionCorrectness(unittest.TestCase):
         P[40:45] = np.nan
         cfg = TakeProfitCfg()
         r = replay_csi300_combo(dates, P, score, 100., tp_cfg=cfg,
-                                sl1_cfg=SL1_V4)
+                                sl1_cfg=SL1_V4, rf_daily=np.zeros(len(P)))
         # wealth kept (last mark), no crash, buys resume afterwards
         self.assertTrue(np.all(np.isfinite(r["wealth"])))
         self.assertTrue(r["buys"][40:45].max() == 0.)
@@ -156,7 +157,7 @@ class TestExecutionCorrectness(unittest.TestCase):
         score[300] = -1.0                                 # TP valuation trigger
         cfg = TakeProfitCfg()
         r = replay_csi300_combo(dates, P, score, 100., tp_cfg=cfg,
-                                sl1_cfg=SL1_V4)
+                                sl1_cfg=SL1_V4, rf_daily=np.zeros(len(P)))
         by_day = {}
         for e in r["events"]:
             if e["kind"].endswith("SELL"):
@@ -173,7 +174,7 @@ class TestExecutionCorrectness(unittest.TestCase):
     def test_reentry_never_negative_and_cash_conserved(self):
         cal, P, score = _real_window()
         cfg = TakeProfitCfg()
-        r = replay_csi300_combo(cal, P, score, 100., tp_cfg=cfg, sl1_cfg=SL1_V4)
+        r = replay_csi300_combo(cal, P, score, 100., tp_cfg=cfg, sl1_cfg=SL1_V4, rf_daily=np.zeros(len(P)))
         self.assertTrue((r["wealth"] >= 0).all())
         self.assertTrue((r["buys"] >= 0).all())
         # final wealth = position + cash + in-transit (recomputed independently)
@@ -190,7 +191,7 @@ class TestDailyStepper(unittest.TestCase):
         cfg = TakeProfitCfg()
         batch = replay_csi300_combo(cal, P, score, 100., tp_cfg=cfg,
                                     sl1_cfg=SL1_V4, settle_days=3,
-                                    release_days=20, reinvest=True)
+                                    release_days=20, reinvest=True, rf_daily=np.zeros(len(P)))
         from fundkit.final_strategy import combo_initial_state, combo_step
         st = combo_initial_state()
         wealth = []
@@ -200,19 +201,40 @@ class TestDailyStepper(unittest.TestCase):
             sc_j = score[i - 1] if i >= 1 else float("nan")
             adv, st = combo_step(st, d, P_i, P_j, sc_j, 100., tp_cfg=cfg,
                                  sl1_cfg=SL1_V4, settle_days=3,
-                                 release_days=20, reinvest=True)
+                                 release_days=20, reinvest=True, rf_window=np.zeros(i))
             wealth.append(st["prev_total"])
         np.testing.assert_allclose(wealth, batch["wealth"], rtol=0, atol=1e-6)
 
-    def test_step_idempotent(self):
+    def test_step_duplicate_rejected(self):
         from fundkit.final_strategy import combo_initial_state, combo_step
         dates, P, score = _synth(n=30)
-        st = combo_initial_state()
-        adv1, st1 = combo_step(st, dates[0], P[0], float("nan"), float("nan"),
-                               100., tp_cfg=TakeProfitCfg(), sl1_cfg=SL1_V4)
-        # re-running the same date on the same state must not trade again
-        adv2, st2 = combo_step(st, dates[0], P[0], float("nan"), float("nan"),
-                               100., tp_cfg=TakeProfitCfg(), sl1_cfg=SL1_V4)
-        self.assertEqual(st1["prev_total"], st2["prev_total"])
-        self.assertEqual([tuple(l) for l in st1["lots"]],
-                         [tuple(l) for l in st2["lots"]])
+        _, st = combo_step(combo_initial_state(), dates[0], P[0], np.nan, np.nan, 100.)
+        with self.assertRaises(ValueError):
+            combo_step(st, dates[0], P[0], np.nan, np.nan, 100.)
+
+class TestV8Audit(unittest.TestCase):
+    def test_nonzero_rf_changes_trigger(self):
+        dates = pd.bdate_range("2020-01-01", periods=5)
+        P = np.array([100.,110.,120.,101.,100.])
+        cfg = SL1Cfg(H=3,c=1,f=.25,r=1,a=1.)
+        score = np.zeros(5)
+        zero = replay_csi300_combo(dates,P,score,100.,sl1_cfg=cfg,rf_daily=np.zeros(5))
+        pos = replay_csi300_combo(dates,P,score,100.,sl1_cfg=cfg,rf_daily=np.full(5,.01))
+        self.assertFalse(any(e["kind"]=="SL_SELL" for e in zero["events"]))
+        self.assertTrue(any(e["kind"]=="SL_SELL" for e in pos["events"]))
+        self.assertEqual(pos["buys"][-1],0.)
+        ref = timing_simulate(dates,P,AssetCfg(code="synthetic",buy_daily=100.,sl1=cfg,reinvest=True,release_days=20),rf_daily=np.full(5,.01))
+        np.testing.assert_allclose(pos["wealth"],ref["wealth"],atol=1e-8)
+
+    def test_s2_execution_cap_not_linked_to_tp(self):
+        dates = pd.bdate_range("2020-01-01",periods=5)
+        P=np.array([100.,110.,120.,101.,100.])
+        cfg=SL1Cfg(H=3,c=1,f=.25,r=1,a=1.)
+        r=replay_csi300_combo(dates,P,np.zeros(5),100.,sl1_cfg=cfg,rf_daily=np.full(5,.01),execution_cfg=TakeProfitCfg(cap=70.))
+        self.assertTrue((r["buys"]<=70.).all())
+        self.assertEqual(r["buys"][-1],0.)
+
+    def test_sl1_missing_rf_rejected(self):
+        dates=pd.bdate_range("2020-01-01",periods=5)
+        with self.assertRaises(ValueError):
+            replay_csi300_combo(dates,np.ones(5),np.zeros(5),100.,sl1_cfg=SL1_V4)
