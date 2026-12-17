@@ -34,6 +34,8 @@ from dataclasses import dataclass
 import numpy as np
 import pandas as pd
 
+from fundkit.lot_accounting import fifo_redeem
+
 # ---- frozen final plan (CNY per trading day) ----
 # FIXED305 core: CSI300 100 / NASDAQ100 45 / S&P500 10 / S&P500EW 50 / gold 100.
 FIXED305 = {"019736": 10, "539001": 10, "019441": 5, "019172": 10, "016452": 10,
@@ -113,17 +115,7 @@ def replay_csi300(dates, P, score, daily_buy, cfg: TakeProfitCfg | None = None):
         # ---- executions at today's NAV ----
         if sell_amt > 0 and np.isfinite(P[i]):
             qty_sell = sell_amt / P[i]
-            left = qty_sell
-            newlots = []
-            for q, c in lots:  # FIFO
-                take = min(q, left)
-                if take > 0:
-                    left -= take
-                    if q - take > 1e-15:
-                        newlots.append((q - take, c * (q - take) / q))
-                else:
-                    newlots.append((q, c))
-            lots = newlots
+            lots = fifo_redeem(lots, qty_sell)
             proceeds = sell_amt * (1 - cfg.fee_redeem)
             cash += proceeds
             reentry_left += proceeds
@@ -311,8 +303,7 @@ def replay_csi300_combo(dates, P, score, daily_buy,
         # ---- executions at today's NAV ----
         if sl_sell > 0 and tradable:
             take = sl1_cfg.f * qty
-            ratio = take / qty
-            lots = [(q - q * ratio, c * (1 - ratio)) for q, c in lots if q - q * ratio > 1e-15]
+            lots = fifo_redeem(lots, take)
             proceeds = take * P[i] * (1 - fee_redeem)
             pending.append((i + settle_days, proceeds))
             events.append({"date": dates[i], "kind": "SL_SELL",
@@ -320,17 +311,7 @@ def replay_csi300_combo(dates, P, score, daily_buy,
         if tp_sell > 0 and tradable:
             locked = locked or tp_arm
             qty_sell = tp_sell / P[i]
-            left = qty_sell
-            newlots = []
-            for q, c in lots:  # FIFO (S1 frozen accounting)
-                tk = min(q, left)
-                if tk > 0:
-                    left -= tk
-                    if q - tk > 1e-15:
-                        newlots.append((q - tk, c * (q - tk) / q))
-                else:
-                    newlots.append((q, c))
-            lots = newlots
+            lots = fifo_redeem(lots, qty_sell)
             proceeds = tp_sell * (1 - fee_redeem)
             cash += proceeds
             reentry_left += proceeds
@@ -494,9 +475,7 @@ def combo_step(state, date, P_i, P_j, score_j, daily_buy,
     # executions
     if sl_sell > 0 and tradable:
         take = sl1_cfg.f * qty
-        ratio = take / qty
-        s["lots"] = [[q - q * ratio, c * (1 - ratio)] for q, c in s["lots"]
-                     if q - q * ratio > 1e-15]
+        s["lots"] = fifo_redeem(s["lots"], take)
         proceeds = take * P_i * (1 - fee_redeem)
         s["pending"].append([session + settle_days, proceeds])
         advice["sell"] = float(take * P_i)
@@ -507,17 +486,7 @@ def combo_step(state, date, P_i, P_j, score_j, daily_buy,
     if tp_sell > 0 and tradable:
         s["locked"] = s["locked"] or tp_arm
         qty_sell = tp_sell / P_i
-        left = qty_sell
-        newlots = []
-        for q, c in s["lots"]:
-            tk = min(q, left)
-            if tk > 0:
-                left -= tk
-                if q - tk > 1e-15:
-                    newlots.append([q - tk, c * (q - tk) / q])
-            else:
-                newlots.append([q, c])
-        s["lots"] = newlots
+        s["lots"] = fifo_redeem(s["lots"], qty_sell)
         proceeds = tp_sell * (1 - fee_redeem)
         s["cash"] += proceeds
         s["reentry_left"] += proceeds
