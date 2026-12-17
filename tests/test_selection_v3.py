@@ -98,8 +98,10 @@ class TestTimingV3(unittest.TestCase):
         self.assertGreater(n_tp(re), 0)
         # re-entry keeps less idle cash at the end
         self.assertLess(re["cash"][-1], base["cash"][-1])
-        # proceeds fully redeployed: no residual idle cash from the TP sell
-        self.assertLess(re["cash"][-1], 1.0)
+        # proceeds fully redeployed; V8 semantics leave only the deferred
+        # sell-day daily amounts idle (no same-day buy on a sell day)
+        n_sell_days = len({e[0] for e in re["events"] if "SELL" in e[1]})
+        self.assertAlmostEqual(re["cash"][-1], n_sell_days * 10., places=6)
 
 
 if __name__ == "__main__":

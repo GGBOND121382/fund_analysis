@@ -10,9 +10,10 @@ class TestFinalStrategy(unittest.TestCase):
         self.assertAlmostEqual(sum(FIXED305.values()), 305.)
         self.assertAlmostEqual(sum(NEW_MONEY.values()), 1195.)
         self.assertAlmostEqual(sum(FINAL_PLAN.values()), 1500.)
-        # final executable CSI300 rule is S2 (V4 SL1 stop), S1 demoted
+        # V8: executable sleeve is static S0; S2 (V4 SL1) is research-only
+        # until revalidated. SL1 params are kept as frozen research constants.
         from fundkit.final_strategy import CSI300_STRATEGY, SL1_V4
-        self.assertEqual(CSI300_STRATEGY, "S2")
+        self.assertEqual(CSI300_STRATEGY, "S0")
         self.assertEqual((SL1_V4.H, SL1_V4.c, SL1_V4.f, SL1_V4.r, SL1_V4.a),
                          (252, 1, 0.25, 1, 1.0))
         self.assertEqual(len(set(FINAL_PLAN)), len(FINAL_PLAN))

@@ -1,0 +1,24 @@
+{
+  "status": "SURVIVOR_PROXY_SEEN_HISTORY",
+  "asof": "2026-12-11",
+  "cutoff": "2024-01-01",
+  "holds": [
+    6,
+    12,
+    36
+  ],
+  "fee_round_trip_proxy": 0.001,
+  "selection_sizes": [
+    1,
+    3,
+    10
+  ],
+  "current_rule": "M0_FROZEN_UNVALIDATED",
+  "notes": [
+    "Current catalogue not historical universe; missing outcomes excluded with audit.",
+    "Historical representative share by code, current representative by front fee; ongoing fee schedule missing.",
+    "6-month primary rule; 12/36-month outcomes descriptive; no 5%/4% filters.",
+    "Index products currently ranked by M0 proxies; tracking difference/error require benchmark data.",
+    "Fusion variants reported separately; no arbitrary choice of winner."
+  ]
+}

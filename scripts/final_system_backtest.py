@@ -18,6 +18,7 @@ from scipy.optimize import brentq
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 from fundkit.final_strategy import (FINAL_PLAN, FIXED305, CSI300_CODE,
+                                    CSI300_STRATEGY,
                                     TakeProfitCfg, SL1_V4, SL1_SETTLE_DAYS,
                                     SL1_RELEASE_DAYS, replay_csi300_combo,
                                     summarize)
@@ -149,14 +150,16 @@ def main():
     pd.DataFrame(warn_all).to_csv(a.out / "drawdown_warnings.csv", index=False)
     plan = pd.DataFrame([dict(code=c, daily_cny=v,
                               group=("fixed305" if c in FIXED305 else "new_money"),
-                              role=("csi300_sl1_stop_S2" if c == CSI300_CODE else "static"))
+                              role=(f"csi300_{CSI300_STRATEGY}" if c == CSI300_CODE else "static"))
                          for c, v in FINAL_PLAN.items()])
     plan.to_csv(a.out / "final_daily_plan.csv", index=False)
     (a.out / "manifest.json").write_text(json.dumps(dict(
         status="SEEN_HISTORY_RESEARCH", train=TRAIN, test=TEST,
         plan=FINAL_PLAN,
-        csi300_strategy="S2",
+        csi300_strategy=CSI300_STRATEGY,
         sl1=dict(H=252, c=1, f=.25, r=1, a=1., settle_days=3, release_days=20,
+                 status="RESEARCH_ONLY (V8): not promoted to live execution; "
+                        "RF-excess momentum + same-day buy/sell exclusion applied",
                  evidence="V4 H1 variant; joint grid: never worse than S0 in any "
                           "window, sleeve long history TWR +0.54pp MDD -4.8pp"),
         take_profit=dict(vars(TakeProfitCfg()),
