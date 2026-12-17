@@ -193,7 +193,8 @@ def tiers(res, events):
                 w = sub.sort_values(key, ascending=asc).iloc[0]
                 return {"trial": w.trial, "dR_median": w.dR_median, "dD_median": w.dD_median,
                         "dR_worst": w.dR_worst, "dD_worst": w.dD_worst, "events": int(w.events),
-                        "validated": True, "inner_folds_with_events": int(w.folds_with_events)}
+                        "event_coverage_ok": True, "evidence_status": "INNER_SCREEN_ONLY",
+                        "inner_folds_with_events": int(w.folds_with_events)}
             enh = pick(inner.dD_median >= -.005, "dR_median")
             bal = {f"bal_{int(round(l*10000))}bp": pick(inner.dR_median >= -l, "dD_median")
                    for l in (0., .0025, .005, .01)}
