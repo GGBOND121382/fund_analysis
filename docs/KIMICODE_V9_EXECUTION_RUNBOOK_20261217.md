@@ -116,7 +116,11 @@ python -m unittest discover -s tests -p "test_*.py" -v
 本分支已修复状态机并新增两个回归测试。必须先运行：
 ```bash
 python -m unittest discover -s tests -p "test_selection_v3.py" -v
+python -m unittest discover -s tests -p "test_timing_v4.py" -v
+python -m unittest discover -s tests -p "test_lot_accounting.py" -v
 ```
+
+必须核对 timing_v3 与 final_strategy 的全部 SL/TP 卖出分支均调用 fifo_redeem；不得残留按持仓比例削减每一笔 lot 的实现。FIFO 回归测试必须通过。
 
 之后仅对沪深300重跑冻结网格和恢复变体，原搜索范围不变：
 ```bash
