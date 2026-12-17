@@ -2,7 +2,7 @@ import json
 import unittest
 import pandas as pd
 
-from scripts.timing_v4_recovery import parse_asset_filter, tiers
+from scripts.timing_v4_recovery import align_risk_free, parse_asset_filter, tiers
 
 
 class TestTimingV4EvidenceLabels(unittest.TestCase):
@@ -11,6 +11,24 @@ class TestTimingV4EvidenceLabels(unittest.TestCase):
         self.assertEqual(parse_asset_filter("csi300,nasdaq100"), ["csi300", "nasdaq100"])
         with self.assertRaises(ValueError):
             parse_asset_filter("csi300,not-an-asset")
+
+    def test_risk_free_alignment_forward_fills_only_known_values(self):
+        dates = pd.date_range("2024-01-01", periods=3, freq="D")
+        rf = pd.Series([.001, float("nan"), .002], index=[dates[0], dates[1], dates[2]])
+        values = align_risk_free(rf, dates)
+        self.assertEqual(values.tolist(), [.001, .001, .002])
+
+    def test_risk_free_alignment_rejects_leading_gap(self):
+        dates = pd.date_range("2024-01-01", periods=2, freq="D")
+        rf = pd.Series([.001], index=[dates[1]])
+        with self.assertRaises(ValueError):
+            align_risk_free(rf, dates)
+
+    def test_risk_free_alignment_rejects_invalid_rate(self):
+        dates = pd.date_range("2024-01-01", periods=2, freq="D")
+        rf = pd.Series([.001, -1.0], index=dates)
+        with self.assertRaises(ValueError):
+            align_risk_free(rf, dates)
 
     def test_tier_summary_is_inner_screen_only(self):
         rows = []
