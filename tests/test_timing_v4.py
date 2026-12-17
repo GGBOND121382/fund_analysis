@@ -2,10 +2,16 @@ import json
 import unittest
 import pandas as pd
 
-from scripts.timing_v4_recovery import tiers
+from scripts.timing_v4_recovery import parse_asset_filter, tiers
 
 
 class TestTimingV4EvidenceLabels(unittest.TestCase):
+    def test_asset_filter_is_explicit_and_validated(self):
+        self.assertEqual(parse_asset_filter("csi300"), ["csi300"])
+        self.assertEqual(parse_asset_filter("csi300,nasdaq100"), ["csi300", "nasdaq100"])
+        with self.assertRaises(ValueError):
+            parse_asset_filter("csi300,not-an-asset")
+
     def test_tier_summary_is_inner_screen_only(self):
         rows = []
         for fold in ("inner1", "inner2", "inner3"):
