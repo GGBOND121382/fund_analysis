@@ -60,6 +60,31 @@ def _synth(n=400, seed=7, start="2020-01-01"):
     return dates, P, score
 
 
+class TestFifoExecutionIntegration(unittest.TestCase):
+    def test_combo_step_sl1_redeems_oldest_lot_first(self):
+        from fundkit.final_strategy import combo_initial_state, combo_step
+        state = combo_initial_state()
+        state["lots"] = [[10., 10.], [10., 30.]]
+        state["hist"] = [1., 1., 1.]
+        cfg = SL1Cfg(H=2, c=1, f=.5, r=1, a=1.)
+        advice, updated = combo_step(
+            state, pd.Timestamp("2024-01-02"), .8, .8, 0., 0.,
+            sl1_cfg=cfg, rf_window=np.zeros(2))
+        self.assertEqual(advice["sell_kind"], "SL_SELL")
+        self.assertEqual(updated["lots"], [[10., 30.]])
+
+    def test_combo_step_tp_redeems_oldest_lot_first(self):
+        from fundkit.final_strategy import combo_initial_state, combo_step
+        state = combo_initial_state()
+        state["lots"] = [[10., 4.], [10., 8.]]
+        cfg = TakeProfitCfg(gain_min=.1, sell_frac=.5)
+        advice, updated = combo_step(
+            state, pd.Timestamp("2024-01-02"), .8, .8, -1., 0.,
+            tp_cfg=cfg)
+        self.assertEqual(advice["sell_kind"], "TP_SELL")
+        self.assertEqual(updated["lots"], [[10., 8.]])
+
+
 class TestReferenceEquivalence(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
