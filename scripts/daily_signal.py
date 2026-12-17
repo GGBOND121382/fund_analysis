@@ -62,7 +62,10 @@ def main():
     p.add_argument("--init-qty", type=float, default=0.)
     p.add_argument("--init-cost", type=float, default=0.)
     p.add_argument("--cap", type=float, default=None)
+    p.add_argument("--research-only", action="store_true", help="S0 shadow replay only; not real holdings")
     a = p.parse_args()
+    if not a.research_only:
+        raise SystemExit("V8: trading advice blocked pending validation and real fill reconciliation")
 
     if a.state.exists():
         st = json.loads(a.state.read_text())
@@ -87,8 +90,8 @@ def main():
     # final executable rule is S2 (SL1 stop only; S1 demoted to warning-only)
     tp = TakeProfitCfg(fee_buy=fee, fee_redeem=.0005, cap=cap)
     adv, st = combo_step(st, d, P_i, P_j, score_j, a.daily, tp_cfg=None,
-                         sl1_cfg=SL1_V4, settle_days=3, release_days=20,
-                         reinvest=True)
+                         sl1_cfg=None, execution_cfg=tp)
+    adv["status"] = "RESEARCH_ONLY_S0"
     # valuation extreme is a manual-review warning, not a trade trigger
     qty = sum(q for q, _ in st["lots"])
     cost = sum(c for _, c in st["lots"])

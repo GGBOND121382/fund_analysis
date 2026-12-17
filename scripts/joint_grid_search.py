@@ -109,7 +109,7 @@ def metrics_from_path(wealth, cal, budget):
             "calmar": twr / float(dd.max()), "final": float(wealth[-1])}
 
 
-def sleeve_strategies(cal, P300, score, fee_buy, cap):
+def sleeve_strategies(cal, P300, score, fee_buy, cap, rf_daily):
     tp = TakeProfitCfg(fee_buy=fee_buy, fee_redeem=.0005, cap=cap)
     s0 = replay_csi300_combo(cal, P300, score, 100.,
                              tp_cfg=TakeProfitCfg(score_threshold=-np.inf,
@@ -117,9 +117,9 @@ def sleeve_strategies(cal, P300, score, fee_buy, cap):
                                                   cap=cap))
     s1 = replay_csi300_combo(cal, P300, score, 100., tp_cfg=tp)
     s2 = replay_csi300_combo(cal, P300, score, 100., sl1_cfg=SL1_V4,
-                             settle_days=3, release_days=20, reinvest=True)
+                             settle_days=3, release_days=20, reinvest=True, rf_daily=rf_daily, execution_cfg=tp)
     s3 = replay_csi300_combo(cal, P300, score, 100., tp_cfg=tp, sl1_cfg=SL1_V4,
-                             settle_days=3, release_days=20, reinvest=True)
+                             settle_days=3, release_days=20, reinvest=True, rf_daily=rf_daily, execution_cfg=tp)
     return {"S0": s0, "S1": s1, "S2": s2, "S3": s3}
 
 
@@ -159,7 +159,7 @@ def main():
         score = np.asarray(score_full[(cal_full >= s0d) & (cal_full <= e0d)], float)
         P300 = series[CSI300_CODE].reindex(cal).to_numpy()
         sleeves = sleeve_strategies(cal, P300, score, fee_map[CSI300_CODE],
-                                    cap_map[CSI300_CODE])
+                                    cap_map[CSI300_CODE], pd.to_numeric(dly.drop_duplicates("date").set_index("date").risk_free_daily, errors="coerce").reindex(cal).to_numpy())
         base_w = sleeves["S0"]["wealth"]
         n_tp = {s: sum(1 for e in sleeves[s]["events"] if e["kind"] == "TP_SELL")
                 for s in STRATS}

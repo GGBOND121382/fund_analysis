@@ -90,33 +90,35 @@ def main():
             for label,s in sets.items():
                 if len(s)<10:continue
                 for rule in RULES:
-                    picks=s.sort_values([rule,"code"],ascending=[False,True]).head(10).code.tolist()
-                    for months in HOLDS:
-                        end=f+pd.DateOffset(months=months)
-                        if end>asof:continue
-                        # exclude cross-cutoff labels from training
-                        seg="train" if end<CUT else "test_seen" if f>=CUT else "embargo"
-                        result=basket(picks,f,end,cache,a.data_dir,FEE/2)
-                        rows.append(dict(formation=str(f.date()),end=str(end.date()),segment=seg,
-                            **{"class":cls},horizon=label,hold_months=months,rule=rule,
-                            status="OK" if result else "MISSING_OUTCOME",
-                            net_ret=result[0] if result else np.nan,mdd=result[1] if result else np.nan,
-                            picks=",".join(picks)))
+                    ranked=s.sort_values([rule,"code"],ascending=[False,True]).code.tolist()
+                    for k in (1,3,10):
+                        picks=ranked[:k]
+                        for months in HOLDS:
+                            end=f+pd.DateOffset(months=months)
+                            if end>asof:continue
+                            # exclude cross-cutoff labels from training
+                            seg="train" if end<CUT else "test_seen" if f>=CUT else "embargo"
+                            result=basket(picks,f,end,cache,a.data_dir,FEE/2)
+                            rows.append(dict(formation=str(f.date()),end=str(end.date()),segment=seg,
+                                **{"class":cls},horizon=label,k=k,hold_months=months,rule=rule,
+                                status="OK" if result else "MISSING_OUTCOME",
+                                net_ret=result[0] if result else np.nan,mdd=result[1] if result else np.nan,
+                                picks=",".join(picks)))
         print("formation",f.date(),flush=True)
     trials=pd.DataFrame(rows)
     trials.to_csv(a.out/"ranking_trials.csv",index=False)
     selections=[]
     if not trials.empty:
-        for (cls,h),g in trials.groupby(["class","horizon"]):
+        for (cls,h,k),g in trials.groupby(["class","horizon","k"]):
             # 6m primary evaluation, 12/36m independent sensitivity, not pooled.
             t=g[(g.segment=="train")&(g.hold_months==6)&g.status.eq("OK")]
             rule,why=choose_rule(t)
-            selections.append({"class":cls,"horizon":h,"rule":rule,"reason":why})
-        trials.groupby(["class","horizon","hold_months","segment","rule"]).agg(
+            selections.append({"class":cls,"horizon":h,"k":k,"rule":rule,"reason":why})
+        trials.groupby(["class","horizon","k","hold_months","segment","rule"]).agg(
             n=("net_ret","count"),median_ret=("net_ret","median"),median_mdd=("mdd","median")).reset_index().to_csv(a.out/"ranking_summary.csv",index=False)
-    sel=pd.DataFrame(selections,columns=["class","horizon","rule","reason"])
+    sel=pd.DataFrame(selections,columns=["class","horizon","k","rule","reason"])
     sel.to_csv(a.out/"ranking_rules.csv",index=False)
-    chosen={(r["class"],r.horizon):r.rule for _,r in sel.iterrows()}
+    chosen={}  # M0 frozen for current boards; diagnostic winners are not validated
     # Current status applies only to current board, never past folds.
     current=score_frame(a.feature_dir/f"{a.asof}.csv",meta)
     def status(c):
@@ -152,7 +154,7 @@ def main():
     if boards:pd.concat(boards,ignore_index=True).to_csv(a.out/"category_top10.csv",index=False)
     if fused_rows:pd.concat(fused_rows).reset_index().to_csv(a.out/"fused_top10.csv",index=False)
     (a.out/"manifest.json").write_text(json.dumps(dict(status="SURVIVOR_PROXY_SEEN_HISTORY",asof=a.asof,
-      cutoff=str(CUT.date()),holds=HOLDS,fee_round_trip_proxy=FEE,
+      cutoff=str(CUT.date()),holds=HOLDS,fee_round_trip_proxy=FEE, selection_sizes=[1,3,10], current_rule="M0_FROZEN_UNVALIDATED",
       notes=["Current catalogue not historical universe; missing outcomes excluded with audit.",
              "Historical representative share by code, current representative by front fee; ongoing fee schedule missing.",
              "6-month primary rule; 12/36-month outcomes descriptive; no 5%/4% filters.",

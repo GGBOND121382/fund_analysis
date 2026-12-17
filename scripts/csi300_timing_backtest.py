@@ -54,9 +54,9 @@ def main():
                                                        fee_buy=fee, cap=cap)),
         "S1": replay_csi300_combo(cal, P, score, 100., tp_cfg=tp),
         "S2": replay_csi300_combo(cal, P, score, 100., sl1_cfg=SL1_V4,
-                                  settle_days=3, release_days=20, reinvest=True),
+                                  settle_days=3, release_days=20, reinvest=True, rf_daily=pd.to_numeric(dly.drop_duplicates("date").set_index("date").risk_free_daily, errors="coerce").reindex(cal).to_numpy(), execution_cfg=tp),
         "S3": replay_csi300_combo(cal, P, score, 100., tp_cfg=tp, sl1_cfg=SL1_V4,
-                                  settle_days=3, release_days=20, reinvest=True),
+                                  settle_days=3, release_days=20, reinvest=True, rf_daily=pd.to_numeric(dly.drop_duplicates("date").set_index("date").risk_free_daily, errors="coerce").reindex(cal).to_numpy(), execution_cfg=tp),
     }
     rows = []
     for name, r in strat.items():

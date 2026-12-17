@@ -54,7 +54,7 @@ CSI300_CODE = "110020"
 WARNING_DRAWDOWN = 0.15  # manual-review alert on sleeve drawdown; never auto-sells
 
 # Active CSI300 rule (final): S2 = V4 SL1 fast-recovery trend stop.
-CSI300_STRATEGY = "S2"
+CSI300_STRATEGY = "S0"  # V8: S2 research only until revalidated
 from fundkit.timing_v3 import SL1Cfg as _SL1Cfg  # noqa: E402
 SL1_V4 = _SL1Cfg(H=252, c=1, f=0.25, r=1, a=1.0)
 SL1_SETTLE_DAYS = 3       # scenario assumption (real settlement unverifiable)
@@ -214,7 +214,7 @@ def replay_csi300_combo(dates, P, score, daily_buy,
                         tp_cfg: TakeProfitCfg | None = None,
                         sl1_cfg: SL1Cfg | None = None,
                         settle_days: int = 3, release_days: int = 20,
-                        reinvest: bool = True):
+                        reinvest: bool = True, rf_daily=None, execution_cfg=None):
     """Combined single-sleeve replay (S0/S1/S2/S3).
 
     With tp_cfg=None and sl1_cfg=None this is the static sleeve (S0).
@@ -226,13 +226,16 @@ def replay_csi300_combo(dates, P, score, daily_buy,
     j=i-1; executions at P[i]. Fees/cap come from tp_cfg (S1 frozen source);
     for S2/S3 pass the same fee/cap values to stay comparable.
     """
-    fee_buy = tp_cfg.fee_buy if tp_cfg else 0.0005
-    fee_redeem = tp_cfg.fee_redeem if tp_cfg else 0.0005
-    cap = tp_cfg.cap if tp_cfg else np.inf
+    execution = execution_cfg or tp_cfg or TakeProfitCfg()
+    fee_buy, fee_redeem, cap = execution.fee_buy, execution.fee_redeem, execution.cap
     n = len(dates)
     P = np.asarray(P, float)
     score = np.asarray(score, float)
     buys_amt = np.full(n, float(daily_buy)) if np.isscalar(daily_buy) else np.asarray(daily_buy, float)
+    rf = np.zeros(n) if rf_daily is None else np.asarray(rf_daily, dtype=float)
+    if rf.shape != (n,) or not np.isfinite(rf).all() or np.any(rf <= -1):
+        raise ValueError("invalid risk-free series")
+    last_mark = np.nan
     lots = []                 # (qty, cost)
     cash = 0.                 # single shared cash bucket (both parents' convention)
     pending = []              # (settle_idx, amount) SL proceeds in transit
@@ -256,8 +259,12 @@ def replay_csi300_combo(dates, P, score, daily_buy,
         j = i - 1
         tradable = np.isfinite(P[i])
         # ---- settle SL proceeds (cannot be used before arrival) ----
-        cash += sum(a for jj, a in pending if jj <= i)
+        due = sum(a for jj, a in pending if jj <= i)
+        cash += due
         pending = [(jj, a) for jj, a in pending if jj > i]
+        if reinvest and not stop and due > 0:
+            release_left += due
+            release_days_left = max(release_days_left, release_days)
         qty = sum(q for q, _ in lots)
         cost = sum(c for _, c in lots)
         gain = qty * P[j] / cost - 1. if (j >= 0 and cost > 0 and np.isfinite(P[j])) else 0.
@@ -266,7 +273,7 @@ def replay_csi300_combo(dates, P, score, daily_buy,
         fresh = tradable and j >= 0 and np.isfinite(P[j]) and j != prev_fresh
         if sl1_cfg is not None:
             ma_h = _ma(P, j, sl1_cfg.H)
-            m_h = (P[j] / P[j - sl1_cfg.H] - 1.) if j >= sl1_cfg.H else None
+            m_h = (P[j] / P[j - sl1_cfg.H] - np.prod(1 + rf[j - sl1_cfg.H + 1:j + 1])) if j >= sl1_cfg.H else None
             cond = (ma_h is not None and m_h is not None
                     and P[j] < ma_h and m_h < 0)
             recover_ok = ma_h is not None and P[j] >= ma_h
@@ -337,21 +344,23 @@ def replay_csi300_combo(dates, P, score, daily_buy,
         if tp_cfg is not None and reentry_days_left > 0 and not stop:
             tp_chunk = reentry_left / reentry_days_left
         sl_chunk = 0.
-        if tradable and release_days_left > 0:
+        if tradable and not stop and release_days_left > 0 and sl_sell <= 0 and tp_sell <= 0:
             sl_chunk = min(release_left / release_days_left, cash)
-            release_left -= sl_chunk
-            release_days_left -= 1
-        planned = daily_exec + tp_chunk + sl_chunk
+        planned = 0. if (sl_sell > 0 or tp_sell > 0) else daily_exec + tp_chunk + sl_chunk
         exec_amt = min(planned, cap, cash)
         if exec_amt > 1e-10 and tradable:
             cash -= exec_amt
             lots.append((exec_amt * (1 - fee_buy) / P[i], exec_amt))
             # allocate spend: daily first, then TP re-entry, then SL release
             re_used = max(0., exec_amt - daily_exec)
-            tp_used = min(re_used, tp_chunk)
-            reentry_left = max(0., reentry_left - min(re_used, reentry_left))
-            if reentry_days_left > 0 and not stop:
+            tp_used = min(re_used, tp_chunk, reentry_left)
+            sl_used = min(max(0., re_used - tp_used), sl_chunk, release_left)
+            reentry_left -= tp_used
+            release_left -= sl_used
+            if tp_chunk > 0 and tp_used >= tp_chunk - 1e-9:
                 reentry_days_left -= 1
+            if sl_chunk > 0 and sl_used >= sl_chunk - 1e-9:
+                release_days_left -= 1
             exec_buys.append(exec_amt)
         else:
             exec_buys.append(0.)
@@ -359,7 +368,9 @@ def replay_csi300_combo(dates, P, score, daily_buy,
             prev_fresh = j
         # ---- marks ----
         qty = sum(q for q, _ in lots)
-        mark = P[i] if tradable else (P[j] if j >= 0 and np.isfinite(P[j]) else np.nan)
+        if tradable:
+            last_mark = P[i]
+        mark = last_mark
         cash_hist.append(cash + sum(a for _, a in pending))
         total = qty * mark + cash + sum(a for _, a in pending) if np.isfinite(mark) \
             else prev + buys_amt[i]
@@ -397,15 +408,18 @@ def combo_initial_state():
 
 def combo_step(state, date, P_i, P_j, score_j, daily_buy,
                tp_cfg=None, sl1_cfg=None, settle_days=3, release_days=20,
-               reinvest=True):
+               reinvest=True, rf_window=None, execution_cfg=None):
     """Advance one session. P_i: today's NAV (NaN if untradable); P_j,
     score_j: yesterday's NAV and valuation score. Returns (advice, state).
     advice carries orders and reasons; state is updated in place-compatible
     (a new dict is returned; the input is not mutated).
     """
-    fee_buy = tp_cfg.fee_buy if tp_cfg else 0.0005
-    fee_redeem = tp_cfg.fee_redeem if tp_cfg else 0.0005
-    cap = tp_cfg.cap if tp_cfg else np.inf
+    execution = execution_cfg or tp_cfg or TakeProfitCfg()
+    fee_buy, fee_redeem, cap = execution.fee_buy, execution.fee_redeem, execution.cap
+    if state.get("date") is not None and pd.Timestamp(date) <= pd.Timestamp(state["date"]):
+        raise ValueError("state must advance strictly; CLI handles cached same-day advice")
+    if sl1_cfg is not None and rf_window is None:
+        raise ValueError("SL1 requires explicit causal risk-free window")
     s = {k: (list(v) if isinstance(v, list) else v) for k, v in state.items()}
     s["lots"] = [list(l) for l in state["lots"]]
     s["pending"] = [list(p) for p in state["pending"]]
@@ -414,6 +428,9 @@ def combo_step(state, date, P_i, P_j, score_j, daily_buy,
     due = sum(a for d, a in s["pending"] if d <= str(date))
     s["cash"] += due
     s["pending"] = [[d, a] for d, a in s["pending"] if d > str(date)]
+    if reinvest and not s["stop"] and due > 0:
+        s["release_left"] += due
+        s["release_days_left"] = max(s["release_days_left"], release_days)
     qty = sum(q for q, _ in s["lots"])
     cost = sum(c for _, c in s["lots"])
     gain = qty * P_j / cost - 1. if (cost > 0 and np.isfinite(P_j)) else 0.
@@ -427,7 +444,10 @@ def combo_step(state, date, P_i, P_j, score_j, daily_buy,
         H = sl1_cfg.H
         w = hist[-H:] if len(hist) >= H else None
         ma_h = float(np.mean(w)) if w is not None else None
-        m_h = (P_j / hist[-H - 1] - 1.) if len(hist) >= H + 1 else None
+        rfw = np.asarray(rf_window, dtype=float)
+        if rfw.ndim != 1 or not np.isfinite(rfw).all() or np.any(rfw <= -1):
+            raise ValueError("invalid risk-free window")
+        m_h = (P_j / hist[-H - 1] - np.prod(1 + rfw[-H:])) if len(hist) >= H + 1 and len(rfw) >= H else None
         cond = (ma_h is not None and m_h is not None
                 and np.isfinite(ma_h) and np.isfinite(m_h)
                 and P_j < ma_h and m_h < 0)
@@ -506,25 +526,30 @@ def combo_step(state, date, P_i, P_j, score_j, daily_buy,
     if tp_cfg is not None and s["reentry_days_left"] > 0 and not s["stop"]:
         tp_chunk = s["reentry_left"] / s["reentry_days_left"]
     sl_chunk = 0.
-    if tradable and s["release_days_left"] > 0:
+    if tradable and not s["stop"] and s["release_days_left"] > 0 and sl_sell <= 0 and tp_sell <= 0:
         sl_chunk = min(s["release_left"] / s["release_days_left"], s["cash"])
-        s["release_left"] -= sl_chunk
-        s["release_days_left"] -= 1
-    planned = daily_exec + tp_chunk + sl_chunk
+    planned = 0. if (sl_sell > 0 or tp_sell > 0) else daily_exec + tp_chunk + sl_chunk
     exec_amt = min(planned, cap, s["cash"])
     if exec_amt > 1e-10 and tradable:
         s["cash"] -= exec_amt
         s["lots"].append([exec_amt * (1 - fee_buy) / P_i, exec_amt])
         re_used = max(0., exec_amt - daily_exec)
-        s["reentry_left"] = max(0., s["reentry_left"] - min(re_used, s["reentry_left"]))
-        if s["reentry_days_left"] > 0 and not s["stop"]:
+        tp_used = min(re_used, tp_chunk, s["reentry_left"])
+        sl_used = min(max(0., re_used - tp_used), sl_chunk, s["release_left"])
+        s["reentry_left"] -= tp_used
+        s["release_left"] -= sl_used
+        if tp_chunk > 0 and tp_used >= tp_chunk - 1e-9:
             s["reentry_days_left"] -= 1
+        if sl_chunk > 0 and sl_used >= sl_chunk - 1e-9:
+            s["release_days_left"] -= 1
     if fresh:
         s["prev_fresh"] = str(date)
     s["_last_signal_date"] = str(date)
     # marks
     qty = sum(q for q, _ in s["lots"])
-    mark = P_i if tradable else (P_j if np.isfinite(P_j) else np.nan)
+    if tradable:
+        s["last_mark"] = float(P_i)
+    mark = s.get("last_mark", np.nan)
     total = qty * mark + s["cash"] + sum(a for _, a in s["pending"]) \
         if np.isfinite(mark) else s["prev_total"] + daily_buy
     s["unit"] *= total / (s["prev_total"] + daily_buy) \

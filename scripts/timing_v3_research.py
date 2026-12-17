@@ -109,8 +109,11 @@ def fold_stats(dates, units, folds):
         w = u.loc[(u.index > s) & (u.index <= e)]
         if len(w) < 100:
             out.append({"twr": np.nan, "mdd": np.nan}); continue
-        g = w / w.iloc[0]
-        yrs = (w.index[-1] - w.index[0]).days / 365.2425
+        before = u.loc[u.index <= s]
+        if before.empty:
+            out.append({"twr": np.nan, "mdd": np.nan}); continue
+        g = pd.concat([before.iloc[-1:], w]) / before.iloc[-1]
+        yrs = (g.index[-1] - g.index[0]).days / 365.2425
         twr = float(g.iloc[-1] ** (1 / yrs) - 1)
         mdd = float((1 - g / g.cummax()).max())
         out.append({"twr": twr, "mdd": mdd})

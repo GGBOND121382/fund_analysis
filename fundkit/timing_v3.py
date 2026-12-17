@@ -137,8 +137,12 @@ def simulate(dates, P, cfg: AssetCfg, val_pct=None, rf_daily=None):
             last_px = px
         mark = last_px if np.isfinite(last_px) else 0.
         # settle redemptions
-        cash_reserve += sum(a for j, a in pending if j <= i)
+        due = sum(a for j, a in pending if j <= i)
+        cash_reserve += due
         pending = [(j, a) for j, a in pending if j > i]
+        if cfg.reinvest and not stop and due > 0:
+            release_left += due
+            release_days_left = max(release_days_left, cfg.release_days)
         for j, amt in [x for x in tp_pending if x[0] <= i]:
             if cfg.tp_reentry_days:
                 tp_schedules.append([j, amt, cfg.tp_reentry_days])
@@ -152,6 +156,7 @@ def simulate(dates, P, cfg: AssetCfg, val_pct=None, rf_daily=None):
         fresh = tradable and j >= 0 and np.isfinite(signal_px) and j != prev_fresh
         gain = qty * signal_px / cost - 1 if cost > 0 and np.isfinite(signal_px) else 0.
         scale = 1.
+        sold_today = False
         # ---- stops ----
         if cfg.sl1 or cfg.sl2:
             sig = None
@@ -190,6 +195,7 @@ def simulate(dates, P, cfg: AssetCfg, val_pct=None, rf_daily=None):
                     pending.append((i + cfg.settle_days, proceeds))
                     events.append((i, "SL_SELL", take * P[i], gain))
                     stop = True; rec_count = 0; event_open = True
+                    sold_today = True
             elif fresh and stop:
                 rec_count = rec_count + 1 if recover_ok else 0
                 if rec_count >= sl_cfg.r:
@@ -240,19 +246,20 @@ def simulate(dates, P, cfg: AssetCfg, val_pct=None, rf_daily=None):
                 lots = [(q - q * ratio, c * (1 - ratio)) for q, c in lots if q - q * ratio > 1e-12]
                 tp_pending.append((i + cfg.settle_days, proceeds))
                 events.append((i, "TP_SELL_" + tp_kind, take * px, gain))
+                sold_today = True
         # ---- daily buy ----
         daily_amt = (cfg.buy_daily[i] if isinstance(cfg.buy_daily, np.ndarray)
                      else cfg.buy_daily)
-        buy = daily_amt * scale
+        buy = 0. if sold_today else daily_amt * scale
         cash_reserve += daily_amt - buy  # uninvested external flow remains an asset
-        if tradable and release_days_left > 0:
+        if tradable and not stop and not sold_today and release_days_left > 0:
             extra = release_left / release_days_left
             usable = min(extra, cash_reserve)
             buy += usable
             cash_reserve -= usable; release_left -= usable; release_days_left -= 1
         # TP re-entry schedules: spread settled TP proceeds back in over K days
         # (paused while in stop state or on non-trading days)
-        if tradable and not stop:
+        if tradable and not stop and not sold_today:
             for sch in tp_schedules:
                 if sch[0] <= i and sch[2] > 0 and sch[1] > 1e-10:
                     chunk = sch[1] / sch[2]

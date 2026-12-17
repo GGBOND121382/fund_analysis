@@ -114,10 +114,10 @@ def main():
             "S1": replay_csi300_combo(cal, P[CSI300_CODE], score, 100., tp_cfg=tp_cfg),
             "S2": replay_csi300_combo(cal, P[CSI300_CODE], score, 100.,
                                       sl1_cfg=SL1_V4, settle_days=SL1_SETTLE_DAYS,
-                                      release_days=SL1_RELEASE_DAYS, reinvest=True),
+                                      release_days=SL1_RELEASE_DAYS, reinvest=True, rf_daily=pd.to_numeric(daily.risk_free_daily, errors="coerce").reindex(cal).to_numpy(), execution_cfg=tp_cfg),
             "S3": replay_csi300_combo(cal, P[CSI300_CODE], score, 100., tp_cfg=tp_cfg,
                                       sl1_cfg=SL1_V4, settle_days=SL1_SETTLE_DAYS,
-                                      release_days=SL1_RELEASE_DAYS, reinvest=True),
+                                      release_days=SL1_RELEASE_DAYS, reinvest=True, rf_daily=pd.to_numeric(daily.risk_free_daily, errors="coerce").reindex(cal).to_numpy(), execution_cfg=tp_cfg),
         }
         st = sleeves["S0"]
         flows = np.full(len(cal), TOTAL)

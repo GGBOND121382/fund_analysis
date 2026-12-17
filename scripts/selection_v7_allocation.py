@@ -155,7 +155,7 @@ def main():
                    [260/1195,260/1195,225/1195,450/1195],
                    [502.5/1195,167.5/1195,225/1195,300/1195],
                    [390/1195,130/1195,225/1195,450/1195]]),axis=0)
-    alltrain=[]; short=[]; dyn=[]; plans=[]; blocked=[]
+    alltrain=[]; short=[]; dyn=[]; plans=[]; blocked=[]; gates=[]
     for pool,sleeves in pools.items():
         codes,amounts=make_amounts(weights,sleeves,a.budget)
         cap,fee=trade_params(codes,caps)
@@ -181,7 +181,17 @@ def main():
         stats["frontier"]=pareto_mask(stats.twr,stats.mdd)
         stats["frontier_cdar"]=pareto_mask(stats.twr,stats.cdar95)
         alltrain.append(stats.copy())
+        fullstats,_,_,_=replay(cal[masks["full"]],P[masks["full"]],aa[:,None,:],cap,fee,a.budget,rf[masks["full"]].to_numpy())
+        teststats,_,_,_=replay(cal[masks["test"]],P[masks["test"]],aa[:,None,:],cap,fee,a.budget,rf[masks["test"]].to_numpy())
+        gate=pd.DataFrame(dict(pool=pool,grid_id=np.arange(len(stats)),train_twr=stats.twr,train_mdd=stats.mdd,test_twr=teststats.twr,test_mdd=teststats.mdd,full_twr=fullstats.twr,full_mdd=fullstats.mdd))
+        gate["train_eligible"]=(gate.train_twr>=.05)&(gate.train_mdd<=.04)
+        gate["historical_joint_pass"]=gate.train_eligible&(gate.test_mdd<=.04)&(gate.full_twr>=.05)&(gate.full_mdd<=.04)
+        gate["status"]="PROXY_RESEARCH"
+        gates.append(gate)
         ids=roles(stats)
+        admissible=stats[gate.train_eligible]
+        if len(admissible):
+            ids["target_train_only"]=admissible.sort_values(["twr","mdd"],ascending=[False,True]).index[0]
         for role,i in ids.items():
             base=aa[i:i+1]
             for seg,mask in masks.items():
@@ -208,12 +218,15 @@ def main():
                        dyn_xirr=xirr(cal[mask],dr.final.iloc[0],a.budget),static_xirr=xirr(cal[mask],sr.final.iloc[0],a.budget)))
         print(pool,len(stats),"feasible scenarios",len(ids),"roles",flush=True)
     if alltrain:pd.concat(alltrain,ignore_index=True).to_csv(a.out/"train_frontier.csv",index=False)
+    g=pd.concat(gates,ignore_index=True) if gates else pd.DataFrame()
+    g.to_csv(a.out/"target_gate_all.csv",index=False)
+    target_status=("DATA_BLOCKED" if g.empty else "HISTORICAL_PROXY_PASS" if g.historical_joint_pass.any() else "NO_FEASIBLE")
     pd.DataFrame(short).to_csv(a.out/"representative_results.csv",index=False)
     pd.DataFrame(plans).to_csv(a.out/"representative_daily_plans.csv",index=False)
     pd.DataFrame(dyn).to_csv(a.out/"risk_matched_valuation.csv",index=False)
     pd.DataFrame(blocked).to_csv(a.out/"blocked.csv",index=False)
     (a.out/"manifest.json").write_text(json.dumps(dict(status="SEEN_HISTORY_RESEARCH",train=TRAIN,test=TEST,full=FULL,
-       budget=a.budget,grid=a.grid,absolute_return_or_mdd_gate=None,
+       budget=a.budget,grid=a.grid,absolute_return_or_mdd_gate=dict(twr_min=.05,mdd_max=.04),target_status=target_status,live_status="UNVALIDATED",
        notes=["Fixed 305 amounts unchanged; only four adjustable sleeves searched.",
               "Grid resolution computational, not fitted; repeat finer grid for stability.",
               "Current-ranked pool retrospectively chosen; not historical investable.",
