@@ -18,7 +18,7 @@
 - 核对归档 `reports/selection_parameter_v4/timing/timing_parameter_summary.csv` 与原始 `timing_trials.csv`：**数值本身可复现**（同一公式重算的 dR_median/dD_median/events 与归档一致，包括 NaN），问题在有效性标记。
 - 归档汇总 53 个非空单元格中 **52 个为 NaN 指标 + validated=true**。根因：V4 版 `tiers()` 的有效性门槛仅为 `events >= 3`，未检查指标有限性与 fold 覆盖；且归档 `timing_events.csv` 无 fold 列，`folds_with_events` 无法事后核算。
 - 现行代码（V6 起）已改为 `events>=3 且 folds_with_events>=2 且 valid_folds>=3 且 dR_median/dD_median 有限`，并在运行时给事件标注 fold。
-- 用原参数候选集合完整重跑（`scripts/timing_v4_recovery.py --out reports/audit_v8/timing`，未扩大搜索范围）：`timing_trials.csv` 9837 行（inner1-3/outer1-3）、`timing_events.csv` 61056 行（含 fold 标注）、`timing_parameter_summary.csv` 130 个 validated 单元格 **0 个 NaN+validated**。归档 winner 不得视为已验证的结论维持；以本轮再生汇总为准。
+- 用原参数候选集合完整重跑（`scripts/timing_v4_recovery.py --out reports/audit_v8/timing`，未扩大搜索范围）：`timing_trials.csv` 9837 行（inner1-3/outer1-3）、`timing_events.csv` 61056 行（含 fold 标注）、`timing_parameter_summary.csv` 130 个具备内层事件覆盖和有限指标的单元格，0 个 NaN+事件覆盖合格。**原输出中的 `validated=true` 只是内层事件数量/窗口覆盖检查，不代表策略通过外层验证或可晋级**；V9 将该字段改名为 `event_coverage_ok`，并增加 `evidence_status=INNER_SCREEN_ONLY`。
 
 ## 3. Top1 / Top3 / Top10 选基能力：原报告比较口径撤回
 
