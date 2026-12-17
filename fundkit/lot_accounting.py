@@ -1,5 +1,7 @@
 """FIFO reduction for contribution lots used by the timing simulators."""
 
+import math
+
 
 def fifo_redeem(lots, quantity, *, tolerance=1e-12):
     """Redeem quantity units from the oldest lots first.
@@ -9,6 +11,8 @@ def fifo_redeem(lots, quantity, *, tolerance=1e-12):
     batch simulators retain tuples; list-based online state retains lists.
     """
     quantity = float(quantity)
+    if not math.isfinite(quantity):
+        raise ValueError("redemption quantity must be finite")
     if quantity < -tolerance:
         raise ValueError("redemption quantity must be non-negative")
     if quantity <= tolerance:
@@ -19,6 +23,8 @@ def fifo_redeem(lots, quantity, *, tolerance=1e-12):
     out = []
     for lot in lots:
         q, cost = float(lot[0]), float(lot[1])
+        if not math.isfinite(q) or not math.isfinite(cost):
+            raise ValueError("lot quantity and cost must be finite")
         if q < -tolerance or cost < -tolerance:
             raise ValueError("lot quantity and cost must be non-negative")
         if q <= tolerance:
