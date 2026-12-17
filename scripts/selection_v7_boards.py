@@ -9,7 +9,8 @@ from fundkit.selection_v3 import HORIZONS,WEIGHTS8,FUSION3,classify_v3,eligibili
 from fundkit.defensive_screen import share_identity
 from fundkit.selection_v7 import score_products,choose_rule,path_stats
 
-RULES=list(WEIGHTS8)+["PURE_RETURN"]
+# EQUAL_SCORE is equal weighting across score axes, not an equal-weight peer portfolio.
+RULES=[w for w in WEIGHTS8 if w!="EQUAL"]+["EQUAL_SCORE","PURE_RETURN"]
 HOLDS=(6,12,36)
 CUT=pd.Timestamp("2024-01-01")
 FEE=.001 # common historical sensitivity, not actual historical fee
