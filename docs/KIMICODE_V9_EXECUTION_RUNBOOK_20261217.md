@@ -118,7 +118,11 @@ python -m unittest discover -s tests -p "test_*.py" -v
 python -m unittest discover -s tests -p "test_selection_v3.py" -v
 ```
 
-之后重跑所有包含 TP2 的 V4/V8 冻结网格和恢复变体，原搜索范围不变。不得沿用 V8 的 TP2 winner、事件数、收益或回撤结论。V9 的 timing_parameter_summary 中 event_coverage_ok 只表示内层事件覆盖和数值完整，evidence_status=INNER_SCREEN_ONLY；绝不能称为策略 validated 或外层通过。TP2 保持 RESEARCH_ONLY，直到内层、外层和邻域稳健性全部通过。另运行 `python -m unittest discover -s tests -p "test_timing_v4.py" -v` 验证该标签语义。
+之后仅对沪深300重跑冻结网格和恢复变体，原搜索范围不变：
+```bash
+python scripts/timing_v4_recovery.py --assets csi300 --out reports/selection_v9/timing_csi300
+```
+该命令包含 TP1/TP2/SL1/SL2 的原有注册候选和相应恢复变体，数据路径使用本地默认缓存；不要跑其他资产的交易参数，除非另有数据依据和单独任务。不得沿用 V8 的 TP2 winner、事件数、收益或回撤结论。V9 的 timing_parameter_summary 中 event_coverage_ok 只表示内层事件覆盖和数值完整，evidence_status=INNER_SCREEN_ONLY；绝不能称为策略 validated 或外层通过。TP2 保持 RESEARCH_ONLY，直到内层、外层和邻域稳健性全部通过。另运行 `python -m unittest discover -s tests -p "test_timing_v4.py" -v` 验证该标签语义。
 
 ## 5. P4：历史形成日验证
 
