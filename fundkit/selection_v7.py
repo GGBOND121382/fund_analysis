@@ -66,6 +66,7 @@ def score_products(frame, *, representative_order=None):
     g = score_cohort(g.set_index("code")).reset_index()
     for w in WEIGHTS8:
         g[w] = (g["C_" + w] + g["B_" + w]) / 2
+    g["EQUAL_SCORE"] = g["EQUAL"]
     g["PURE_RETURN"] = g.p_R
     return g
 
