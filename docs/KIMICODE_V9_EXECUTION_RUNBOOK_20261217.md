@@ -109,6 +109,19 @@ python -m unittest discover -s tests -p "test_*.py" -v
 
 不要求所有类别强行产出综合分。主指标、风险约束、并列规则应逐类写清楚；没有依据的权重不得新增。
 
+## 4.5 P3 前置：TP2 状态机修复与复跑
+
+先阅读 docs/TIMING_V9_AUDIT_20261217.md。V8 的 TP2 卖出后会清空 peak 并在 gain 仍高于 g0 时立即重武装，可能在同一轮回撤中连续减仓。
+
+本分支已修复状态机并新增两个回归测试。必须先运行：
+```bash
+python -m unittest tests.test_selection_v3.TestTimingV3.test_tp2_does_not_rearm_during_same_drawdown -v
+python -m unittest tests.test_selection_v3.TestTimingV3.test_tp2_rearms_after_a_new_high -v
+python -m unittest tests.test_selection_v3.TestTimingV3.test_tp_reentry_redeploys_proceeds -v
+```
+
+之后重跑所有包含 TP2 的 V4/V8 冻结网格和恢复变体，原搜索范围不变。不得沿用 V8 的 TP2 winner、事件数、收益或回撤结论。TP2 保持 RESEARCH_ONLY，直到内层、外层和邻域稳健性全部通过。
+
 ## 5. P4：历史形成日验证
 
 - 主要持有期 6 个月；12/36 个月作为独立敏感性，不混合。
