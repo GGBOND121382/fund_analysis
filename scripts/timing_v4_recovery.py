@@ -35,6 +35,16 @@ from fundkit.timing_v3 import AssetCfg, TP1Cfg, TP2Cfg, SL1Cfg, SL2Cfg, simulate
 from scripts.timing_v3_research import BUY, load_series, make_folds, fold_stats
 
 
+def align_risk_free(rf_map, dates):
+    """Forward-fill only already-known RF observations; reject uncovered dates."""
+    idx = pd.DatetimeIndex(dates)
+    aligned = pd.to_numeric(rf_map, errors="coerce").reindex(idx).ffill()
+    values = aligned.to_numpy(dtype=float)
+    if not np.isfinite(values).all() or np.any(values <= -1):
+        raise ValueError("risk-free history is missing or invalid on the asset calendar")
+    return values
+
+
 def load_attractiveness(fac_path, asset):
     """V4-local copy of the V3 loader (the V3 loader reads its own ASSETS map)."""
     spec = ASSETS[asset]["val"]
@@ -230,7 +240,9 @@ def main():
     a = p.parse_args()
     a.out.mkdir(parents=True, exist_ok=True)
     daily = pd.read_csv(a.daily)
-    rf_map = daily.set_index(pd.to_datetime(daily.date)).risk_free_daily
+    rf_map = pd.to_numeric(
+        daily.drop_duplicates("date").set_index(pd.to_datetime(daily.drop_duplicates("date").date)).risk_free_daily,
+        errors="coerce")
     manifest = {"hypotheses": {"H1": "faster recovery r=1 + re-entry reduces missed rebound",
                                "H2": "milder f=0.25 lowers TWR sacrifice, smaller MDD gain",
                                "H3": "a=0.5 dominates a=0 for TWR at similar MDD",
@@ -250,7 +262,12 @@ def main():
         val_aligned = None
         if val is not None:
             val_aligned = pd.merge_asof(pd.DataFrame({"date": dates}), val, on="date").v.to_numpy()
-        rf = rf_map.reindex(dates).ffill().fillna(0.).to_numpy()
+        try:
+            rf = align_risk_free(rf_map, dates)
+        except ValueError:
+            manifest["assets"][asset] = {"status": "DATA_BLOCKED missing or invalid risk-free history",
+                                         "code": spec["code"]}
+            continue
         inner, outer = make_folds(dates)
         status = "OK" if len(inner) >= 3 and len(outer) == 3 else "EXPLORATORY_ONLY"
         base_trials = build_base_trials(asset, spec, val_aligned is not None)
