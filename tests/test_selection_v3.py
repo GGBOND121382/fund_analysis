@@ -103,6 +103,20 @@ class TestTimingV3(unittest.TestCase):
         sells = [e for e in r["events"] if e[1] == "TP_SELL_TP2"]
         self.assertEqual(len(sells), 2)
 
+    def test_tp2_rearms_after_nonprofit_to_profit_transition(self):
+        days = pd.date_range("2020-01-01", periods=906, freq="B")
+        P = np.r_[np.linspace(1.0, 4.0, 201), [3.8],
+                  np.linspace(3.8, .5, 200), np.full(500, .5),
+                  [.6, .8, 1.0, .94]]
+        cfg = AssetCfg(code="x", buy_daily=10.,
+                       tp2=TP2Cfg(g0=.1, d=.05, f=.25, trend_confirm=False))
+        r = simulate(days, P, cfg)
+        sells = [e for e in r["events"] if e[1] == "TP_SELL_TP2"]
+        self.assertEqual(len(sells), 2)
+        # The second cycle starts below the first cycle's 4.0 peak, so this
+        # second sale must have been enabled by the full loss-to-profit transition.
+        self.assertGreater(sells[1][0], 700)
+
     def test_tp_reentry_redeploys_proceeds(self):
         # after a TP2 sell settles, proceeds must be spread back in over K days
         days = pd.date_range("2020-01-01", periods=400, freq="B")
