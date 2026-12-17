@@ -45,6 +45,17 @@ TP2 卖出后重新启动，满足以下任一条件：
 
 不得沿用 V8 的 TP2 交易次数、参数 winner、收益或 MDD 结论。原参数网格保持冻结，不扩大搜索范围。TP1、SL1、SL2 若未启用 TP2，其结果不因本次状态机修复自动失效，但仍须按各自数据和验证门槛审计。
 
+## 4.1 FIFO 成本核算偏差与统一修复
+
+原任务书明确要求 FIFO 持仓成本。V8 中：
+- timing_v3 单资产研究引擎对 SL/TP 均按全持仓比例削减每一笔 lot；
+- final_strategy 联合回测的 SL1 分支按比例削减，而 TP 分支使用 FIFO；
+- 在线 combo_step 的 SL1 分支同样按比例削减。
+
+这会使同一交易路径在不同引擎中的剩余成本基础不同。V9 新增共享函数 fundkit/lot_accounting.py 的 fifo_redeem()，统一用于 timing_v3 的 SL/TP、final_strategy 的单资产 TP、联合批量回放的 SL/TP、在线 combo_step 的 SL/TP。FIFO 按 lot 进入顺序消耗单位；部分消耗某一 lot 时，剩余成本按该 lot 剩余单位比例保留。
+
+新增 tests/test_lot_accounting.py 覆盖：部分消耗最早 lot、跨 lot 消耗、list/tuple 状态类型保持、超额赎回 fail-closed。该修复改变了历史交易成本路径，所有依赖 timing_v3 或 final_strategy lot accounting 的 TP/SL 实验必须使用同一 V9 版本重跑；不得沿用 V8 交易事件和参数胜者。
+
 ## 5. 验收
 
 - 全量 Python 编译与 unittest 通过；
