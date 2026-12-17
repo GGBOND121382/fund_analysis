@@ -104,11 +104,15 @@ class TestTimingV3(unittest.TestCase):
         self.assertEqual(len(sells), 2)
 
     def test_tp2_rearms_after_nonprofit_to_profit_transition(self):
-        days = pd.date_range("2020-01-01", periods=906, freq="B")
+        # Buy only during the initial rise. Freezing contributions during the
+        # drawdown makes the loss -> profit transition observable rather than
+        # letting repeated low-price purchases continuously lower cost basis.
         P = np.r_[np.linspace(1.0, 4.0, 201), [3.8],
                   np.linspace(3.8, .5, 200), np.full(500, .5),
-                  [.6, .8, 1.0, .94]]
-        cfg = AssetCfg(code="x", buy_daily=10.,
+                  [3.5, 3.2]]
+        days = pd.date_range("2020-01-01", periods=len(P), freq="B")
+        buys = np.r_[np.full(201, 10.), np.zeros(len(P) - 201)]
+        cfg = AssetCfg(code="x", buy_daily=buys,
                        tp2=TP2Cfg(g0=.1, d=.05, f=.25, trend_confirm=False))
         r = simulate(days, P, cfg)
         sells = [e for e in r["events"] if e[1] == "TP_SELL_TP2"]
