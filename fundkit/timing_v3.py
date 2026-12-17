@@ -124,6 +124,10 @@ def simulate(dates, P, cfg: AssetCfg, val_pct=None, rf_daily=None):
     tp_schedules = []    # [start_idx, remaining, days_left]
     tp1_lock = False; tp1_rearm_count = 0
     armed = False; peak = -np.inf
+    # TP2 re-arm state: remember the last completed trailing peak and whether
+    # the remaining position was profitable on the previous fresh observation.
+    tp2_last_peak = -np.inf
+    tp2_prev_gain_positive = False
     stop = False; sl_count = 0; rec_count = 0; event_open = False
     release_left = 0.; release_days_left = 0
     events = []
@@ -150,6 +154,10 @@ def simulate(dates, P, cfg: AssetCfg, val_pct=None, rf_daily=None):
                 cash_reserve += amt
         tp_pending = [x for x in tp_pending if x[0] > i]
         qty = sum(q for q, _ in lots); cost = sum(c for _, c in lots)
+        if cfg.tp2 and qty <= 1e-12:
+            # A fully closed position starts a new TP2 episode.
+            armed = False; peak = -np.inf
+            tp2_last_peak = -np.inf; tp2_prev_gain_positive = False
         value = qty * mark
         j = i - 1
         signal_px = P[j] if j >= 0 else np.nan
@@ -223,8 +231,15 @@ def simulate(dates, P, cfg: AssetCfg, val_pct=None, rf_daily=None):
                         sell_frac = max(sell_frac, cfg.tp1.f); tp_kind = "TP1"
                         tp1_lock = True; tp1_rearm_count = 0
             if cfg.tp2 and tradable:
-                if not armed and gain >= cfg.tp2.g0:
-                    armed = True; peak = signal_px
+                if not armed:
+                    first_arm = (not np.isfinite(tp2_last_peak) and gain >= cfg.tp2.g0)
+                    higher_peak_rearm = (np.isfinite(tp2_last_peak)
+                                         and signal_px > tp2_last_peak + 1e-12
+                                         and gain >= cfg.tp2.g0)
+                    profit_recovery_rearm = (np.isfinite(tp2_last_peak)
+                                             and not tp2_prev_gain_positive and gain > 0)
+                    if first_arm or higher_peak_rearm or profit_recovery_rearm:
+                        armed = True; peak = signal_px
                 if armed:
                     peak = max(peak, signal_px)
                     dd = 1 - signal_px / peak
@@ -238,6 +253,7 @@ def simulate(dates, P, cfg: AssetCfg, val_pct=None, rf_daily=None):
                     if dd >= thr and ok_trend:
                         sell_frac = max(sell_frac, cfg.tp2.f)
                         tp_kind = "TP2" if tp_kind is None else "TP1+TP2"
+                        tp2_last_peak = max(tp2_last_peak, peak)
                         armed = False; peak = -np.inf
             if sell_frac > 0 and tradable:
                 take = qty * sell_frac
@@ -247,6 +263,12 @@ def simulate(dates, P, cfg: AssetCfg, val_pct=None, rf_daily=None):
                 tp_pending.append((i + cfg.settle_days, proceeds))
                 events.append((i, "TP_SELL_" + tp_kind, take * px, gain))
                 sold_today = True
+        # Update the profit-state transition only on fresh observations. A
+        # same-drawdown partial sale cannot re-arm merely because gain remains
+        # above g0; re-arm requires a new high above the previous TP2 peak or
+        # a complete non-profitable -> profitable transition.
+        if cfg.tp2 and fresh and qty > 0:
+            tp2_prev_gain_positive = gain > 0
         # ---- daily buy ----
         daily_amt = (cfg.buy_daily[i] if isinstance(cfg.buy_daily, np.ndarray)
                      else cfg.buy_daily)
