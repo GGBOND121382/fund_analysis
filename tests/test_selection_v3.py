@@ -85,6 +85,24 @@ class TestTimingV3(unittest.TestCase):
         kinds = [e[1] for e in r["events"]]
         self.assertIn("SL_SELL", kinds)
 
+    def test_tp2_does_not_rearm_during_same_drawdown(self):
+        days = pd.date_range("2020-01-01", periods=206, freq="B")
+        P = np.r_[np.linspace(1.0, 4.0, 201), [3.8, 3.6, 3.4, 3.2, 3.0]]
+        cfg = AssetCfg(code="x", buy_daily=10.,
+                       tp2=TP2Cfg(g0=.1, d=.05, f=.25, trend_confirm=False))
+        r = simulate(days, P, cfg)
+        sells = [e for e in r["events"] if e[1] == "TP_SELL_TP2"]
+        self.assertEqual(len(sells), 1)
+
+    def test_tp2_rearms_after_a_new_high(self):
+        days = pd.date_range("2020-01-01", periods=206, freq="B")
+        P = np.r_[np.linspace(1.0, 4.0, 201), [3.8, 3.6, 4.1, 3.89, 3.88]]
+        cfg = AssetCfg(code="x", buy_daily=10.,
+                       tp2=TP2Cfg(g0=.1, d=.05, f=.25, trend_confirm=False))
+        r = simulate(days, P, cfg)
+        sells = [e for e in r["events"] if e[1] == "TP_SELL_TP2"]
+        self.assertEqual(len(sells), 2)
+
     def test_tp_reentry_redeploys_proceeds(self):
         # after a TP2 sell settles, proceeds must be spread back in over K days
         days = pd.date_range("2020-01-01", periods=400, freq="B")
