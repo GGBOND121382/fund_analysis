@@ -20,6 +20,12 @@ class TestFifoLotAccounting(unittest.TestCase):
         self.assertEqual(remaining, [[5., 50.], [10., 300.]])
         self.assertTrue(all(isinstance(x, list) for x in remaining))
 
+    def test_non_finite_inputs_fail_closed(self):
+        with self.assertRaises(ValueError):
+            fifo_redeem([(10., 100.)], float("nan"))
+        with self.assertRaises(ValueError):
+            fifo_redeem([(float("nan"), 100.)], 1.)
+
     def test_over_redemption_fails_closed(self):
         with self.assertRaises(ValueError):
             fifo_redeem([(10., 100.)], 10.1)
