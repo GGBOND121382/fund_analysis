@@ -20,7 +20,20 @@ SL1_V4 = SL1Cfg(H=252, c=1, f=0.25, r=1, a=1.0)
 
 
 def _real_window(start="2019-01-02", end="2026-12-11"):
-    """Real 110020 prices + ERP score on the CSI300 trading calendar."""
+    """Real 110020 prices + ERP score on the CSI300 trading calendar.
+
+    These raw replay inputs are intentionally not committed to GitHub. Keep
+    the equivalence tests active in the local research environment, but skip
+    them explicitly in CI when the required local datasets are absent.
+    """
+    required = [
+        ROOT / "data/factors/daily.csv",
+        ROOT / "data/all_funds/total_return/110020.csv",
+        ROOT / "data/long_dca/factors_augmented.csv",
+    ]
+    missing = [str(p.relative_to(ROOT)) for p in required if not p.exists()]
+    if missing:
+        raise unittest.SkipTest("requires local replay data not present in CI: " + ", ".join(missing))
     dly = pd.read_csv(ROOT / "data/factors/daily.csv")
     dly.date = pd.to_datetime(dly.date)
     cal = dly[dly.csi300_price_index.notna()].drop_duplicates("date") \
