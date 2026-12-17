@@ -206,8 +206,23 @@ def tiers(res, events):
     return pd.DataFrame(out)
 
 
+def parse_asset_filter(raw):
+    """Return an explicit ordered asset list; 'all' preserves the full registry."""
+    if raw is None or raw.strip().lower() in ("all", "*"):
+        return list(ASSETS)
+    selected = list(dict.fromkeys(x.strip() for x in raw.split(",") if x.strip()))
+    if not selected:
+        raise ValueError("empty --assets selection")
+    unknown = [x for x in selected if x not in ASSETS]
+    if unknown:
+        raise ValueError(f"unknown assets: {unknown}; available: {list(ASSETS)}")
+    return selected
+
+
 def main():
     p = argparse.ArgumentParser()
+    p.add_argument("--assets", default="all",
+                   help="comma-separated asset keys; default all (e.g. csi300)")
     p.add_argument("--data-dir", type=Path, default=ROOT / "data/all_funds/total_return")
     p.add_argument("--factors", type=Path, default=ROOT / "data/long_dca/factors_augmented.csv")
     p.add_argument("--daily", type=Path, default=ROOT / "data/factors/daily.csv")
@@ -222,9 +237,11 @@ def main():
                                "H4": "scheduled TP re-entry beats parking cash"},
                 "grid": "V3 frozen grid + winner-centered recovery variants (bounded)",
                 "note": "pseudo-OOS; selection on inner folds, outer reported once",
-                "assets": {}}
+                "selected_assets": parse_asset_filter(a.assets),
+                 "assets": {}}
     all_res, all_ev = [], []
-    for asset, spec in ASSETS.items():
+    for asset in manifest["selected_assets"]:
+        spec = ASSETS[asset]
         try:
             dates, P = load_series(spec["code"], a.data_dir)
         except FileNotFoundError:
