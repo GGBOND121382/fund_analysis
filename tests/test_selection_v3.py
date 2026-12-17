@@ -109,7 +109,7 @@ class TestTimingV3(unittest.TestCase):
         # letting repeated low-price purchases continuously lower cost basis.
         P = np.r_[np.linspace(1.0, 4.0, 201), [3.8],
                   np.linspace(3.8, .5, 200), np.full(500, .5),
-                  [3.5, 3.2]]
+                  [3.5, 3.2, 3.0]]
         days = pd.date_range("2020-01-01", periods=len(P), freq="B")
         buys = np.r_[np.full(201, 10.), np.zeros(len(P) - 201)]
         cfg = AssetCfg(code="x", buy_daily=buys,
