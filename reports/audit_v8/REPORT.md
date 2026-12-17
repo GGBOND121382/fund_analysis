@@ -20,6 +20,10 @@
 - 现行代码（V6 起）已改为 `events>=3 且 folds_with_events>=2 且 valid_folds>=3 且 dR_median/dD_median 有限`，并在运行时给事件标注 fold。
 - 用原参数候选集合完整重跑（`scripts/timing_v4_recovery.py --out reports/audit_v8/timing`，未扩大搜索范围）：`timing_trials.csv` 9837 行（inner1-3/outer1-3）、`timing_events.csv` 61056 行（含 fold 标注）、`timing_parameter_summary.csv` 130 个具备内层事件覆盖和有限指标的单元格，0 个 NaN+事件覆盖合格。**原输出中的 `validated=true` 只是内层事件数量/窗口覆盖检查，不代表策略通过外层验证或可晋级**；V9 将该字段改名为 `event_coverage_ok`，并增加 `evidence_status=INNER_SCREEN_ONLY`。
 
+V9 另发现并修复两项交易核算偏差：
+- TP2 在一次部分卖出后会因剩余收益仍高于 g0 而立即重新武装，没有遵守“超过上轮峰值或完整的非盈利到盈利转换”条件。V8 所有 TP2 事件数、候选参数和含 TP2 回测结果撤回，必须用 V9 状态机重跑。
+- timing_v3 的 SL/TP、final_strategy 的 SL1 分支原先按所有 lot 比例削减成本，而原任务书要求 FIFO。V9 已统一使用 fifo_redeem。所有依赖剩余成本/盈利门槛的 TP1、TP2 及 TP/SL 联合结果必须重跑；纯 SL1/SL2 触发规则不依赖成本基础，其价格触发和组合现金流不因 FIFO 改变，但事件 gain 记录需按 FIFO 复核。
+
 ## 3. Top1 / Top3 / Top10 选基能力：原报告比较口径撤回
 
 `scripts/selection_v7_boards.py` 中 `RULES=list(WEIGHTS8)+["PURE_RETURN"]`；`fundkit/selection_v3.py` 的 `WEIGHTS8["EQUAL"]=(.25,.25,.25,.25)`，表示四个评分指标等权，不是同类基金全体等权持有组合。
