@@ -27,6 +27,27 @@ class TestV7(unittest.TestCase):
         self.assertEqual(r["status"],"UNVALIDATED_PHASE")
         self.assertTrue(r["raw_direction_ok"])
         self.assertAlmostEqual(r["pred_ic"],1.)
+    def test_score_products_respects_representative_order(self):
+        d = pd.DataFrame([
+            dict(code="000002", product_key="p1", front_fee=.001, R=.10, D=.05, A=.02, L=.01, M=.03),
+            dict(code="000001", product_key="p1", front_fee=.003, R=.10, D=.05, A=.02, L=.01, M=.03),
+            dict(code="000003", product_key="p2", front_fee=.002, R=.08, D=.03, A=.01, L=.02, M=.02),
+        ])
+        s = score_products(d, representative_order=("front_fee", "code"))
+        self.assertIn("000002", set(s.code))
+        self.assertNotIn("000001", set(s.code))
+        self.assertIn("000003", set(s.code))
+
+    def test_score_products_filters_incomplete_share_before_dedup(self):
+        d = pd.DataFrame([
+            dict(code="000001", product_key="p1", front_fee=.001, R=.10, D=.05, A=np.nan, L=.01, M=.03),
+            dict(code="000002", product_key="p1", front_fee=.002, R=.09, D=.05, A=.02, L=.01, M=.03),
+            dict(code="000003", product_key="p2", front_fee=.003, R=.08, D=.03, A=.01, L=.02, M=.02),
+        ])
+        s = score_products(d, representative_order=("front_fee", "code"))
+        self.assertIn("000002", set(s.code))
+        self.assertNotIn("000001", set(s.code))
+
     def test_future_month_no_leak(self):
         t=pd.date_range("2019-01-01","2021-01-31",freq="B")
         v=np.linspace(1,1.2,len(t));v2=v.copy();v2[t>"2020-12-15"]*=.3
