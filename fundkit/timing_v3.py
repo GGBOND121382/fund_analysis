@@ -28,6 +28,8 @@ from dataclasses import dataclass, field
 import numpy as np
 import pandas as pd
 
+from fundkit.lot_accounting import fifo_redeem
+
 
 @dataclass
 class TP1Cfg:
@@ -198,8 +200,7 @@ def simulate(dates, P, cfg: AssetCfg, val_pct=None, rf_daily=None):
                 if sl_count >= sl_cfg.c and qty > 0 and not event_open:
                     take = qty * sl_cfg.f
                     proceeds = take * P[i] * (1 - cfg.fee_redeem)
-                    ratio = take / qty
-                    lots = [(q - q * ratio, c * (1 - ratio)) for q, c in lots if q - q * ratio > 1e-12]
+                    lots = fifo_redeem(lots, take)
                     pending.append((i + cfg.settle_days, proceeds))
                     events.append((i, "SL_SELL", take * P[i], gain))
                     stop = True; rec_count = 0; event_open = True
@@ -258,8 +259,7 @@ def simulate(dates, P, cfg: AssetCfg, val_pct=None, rf_daily=None):
             if sell_frac > 0 and tradable:
                 take = qty * sell_frac
                 proceeds = take * px * (1 - cfg.fee_redeem)
-                ratio = take / qty
-                lots = [(q - q * ratio, c * (1 - ratio)) for q, c in lots if q - q * ratio > 1e-12]
+                lots = fifo_redeem(lots, take)
                 tp_pending.append((i + cfg.settle_days, proceeds))
                 events.append((i, "TP_SELL_" + tp_kind, take * px, gain))
                 sold_today = True
