@@ -138,8 +138,7 @@ def main():
                    ("free_redeem",current[current.buy_ok&current.redeem_status.eq("OPEN")])]:
         by={}
         for (cls,h),g in z.groupby(["class","horizon"]):
-            g=g.sort_values(["front_fee","code"],na_position="last").drop_duplicates("product_key")
-            s=score_products(g)
+            s=score_products(g, representative_order=("front_fee","code"))
             if s.empty:continue
             rule=chosen.get((cls,h),"M0")
             s=s.assign(score=s[rule],rule=rule,board=kind)
@@ -159,7 +158,8 @@ def main():
     (a.out/"manifest.json").write_text(json.dumps(dict(status="SURVIVOR_PROXY_SEEN_HISTORY",asof=a.asof,
       cutoff=str(CUT.date()),holds=HOLDS,fee_round_trip_proxy=FEE, selection_sizes=[1,3,10], current_rule="M0_FROZEN_UNVALIDATED",
       notes=["Current catalogue not historical universe; missing outcomes excluded with audit.",
-             "Historical representative share by code, current representative by front fee; ongoing fee schedule missing.",
+             "Historical share representative uses code order because historical share-class fee schedules are unavailable; this is not cost-optimal.",
+             "Current share representative uses lowest published front fee then code; ongoing share-class fee schedule remains missing.",
              "6-month primary rule; 12/36-month outcomes descriptive; no 5%/4% filters.",
              "Index products currently ranked by M0 proxies; tracking difference/error require benchmark data.",
              "Fusion variants reported separately; no arbitrary choice of winner."]),indent=2))
