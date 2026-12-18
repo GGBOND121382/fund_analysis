@@ -31,7 +31,8 @@ import pandas as pd
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
-from fundkit.timing_v3 import AssetCfg, TP1Cfg, TP2Cfg, SL1Cfg, SL2Cfg, simulate, perf_stats
+from fundkit.timing_v3 import (AssetCfg, TP1Cfg, TP2Cfg, SL1Cfg, SL2Cfg, simulate,
+                                perf_stats, TP1_FREQ, align_valuation)
 from scripts.timing_v3_research import BUY, load_series, make_folds, fold_stats
 
 
@@ -46,7 +47,10 @@ def align_risk_free(rf_map, dates):
 
 
 def load_attractiveness(fac_path, asset):
-    """V4-local copy of the V3 loader (the V3 loader reads its own ASSETS map)."""
+    """Return RAW attractiveness observations (date = first trading day the
+    value can be used, published_at+1 calendar day) plus the real-observation
+    dates. ERP/yields are raw levels; the bond yield+credit composite stays a
+    percentile composite by construction (documented PROXY)."""
     spec = ASSETS[asset]["val"]
     if spec is None:
         return None
@@ -79,6 +83,7 @@ def load_attractiveness(fac_path, asset):
                         + pd.Timedelta(days=1), "v": v})
     return out.dropna().sort_values("date")
 
+
 ASSETS = {
     "csi300": {"code": "110020", "kind": "equity", "val": "erp"},
     "nasdaq100": {"code": "539001", "kind": "equity", "val": "us_market_pe_neg"},
@@ -104,8 +109,10 @@ def build_base_trials(asset, spec, has_val):
     eq = spec["kind"] in ("equity", "gold")
     trials = [("TP0_SL0", AssetCfg(code=asset, buy_daily=BUY))]
     if has_val:
+        tp1_kw = TP1_FREQ[spec["val"]]
         for q, f in product((.05, .10, .20), (.10, .25, .50)):
-            trials.append((f"TP1_q{q}_f{f}", AssetCfg(code=asset, buy_daily=BUY, tp1=TP1Cfg(q=q, f=f))))
+            trials.append((f"TP1_q{q}_f{f}", AssetCfg(code=asset, buy_daily=BUY,
+                                                      tp1=TP1Cfg(q=q, f=f, **tp1_kw))))
     g0s, ds, dmin = ((.10, .20, .30), (.05, .10, .15), .03) if eq else ((.01, .025, .05), (.005, .01, .02), .002)
     for g0, d, f in product(g0s, ds, (.10, .25, .50)):
         trials.append((f"TP2_g{g0}_d{d}_f{f}", AssetCfg(code=asset, buy_daily=BUY, tp2=TP2Cfg(g0=g0, d=d, f=f))))
@@ -146,11 +153,11 @@ def recovery_variants(name, cfg):
     return out
 
 
-def run_trials(asset, trials, dates, P, val, rf, inner, outer):
+def run_trials(asset, trials, dates, P, val, val_fresh, rf, inner, outer):
     rows, events = [], []
     stores = {}
     for name, cfg in trials.items():
-        r = simulate(dates, P, cfg, val_pct=val, rf_daily=rf)
+        r = simulate(dates, P, cfg, val=val, val_fresh=val_fresh, rf_daily=rf)
         st = perf_stats(dates, r["wealth"], BUY)
         fi, fo = fold_stats(dates, st["units"], inner), fold_stats(dates, st["units"], outer)
         stores[name] = st
@@ -258,10 +265,17 @@ def main():
             dates, P = load_series(spec["code"], a.data_dir)
         except FileNotFoundError:
             manifest["assets"][asset] = {"status": "DATA_BLOCKED no series"}; continue
+        trimmed = None
+        rf_valid = rf_map[pd.to_numeric(rf_map, errors="coerce").notna()
+                          & (pd.to_numeric(rf_map, errors="coerce") > -1)]
+        if len(rf_valid) and dates[0] < rf_valid.index[0]:
+            keep = dates >= rf_valid.index[0]
+            trimmed = str(dates[0].date())
+            dates, P = dates[keep], P[keep]
         val = load_attractiveness(a.factors, asset) if spec["val"] else None
-        val_aligned = None
+        val_aligned = None; val_fresh = None
         if val is not None:
-            val_aligned = pd.merge_asof(pd.DataFrame({"date": dates}), val, on="date").v.to_numpy()
+            val_aligned, val_fresh = align_valuation(dates, val)
         try:
             rf = align_risk_free(rf_map, dates)
         except ValueError:
@@ -271,7 +285,7 @@ def main():
         inner, outer = make_folds(dates)
         status = "OK" if len(inner) >= 3 and len(outer) == 3 else "EXPLORATORY_ONLY"
         base_trials = build_base_trials(asset, spec, val_aligned is not None)
-        res0, ev0, _ = run_trials(asset, base_trials, dates, P, val_aligned, rf, inner, outer)
+        res0, ev0, _ = run_trials(asset, base_trials, dates, P, val_aligned, val_fresh, rf, inner, outer)
         # inner winners per family (V3 gates, classification only in v4)
         winners = {}
         b_in = res0[(res0.trial == "TP0_SL0") & res0.fold.str.startswith("inner")].set_index("fold")
@@ -296,12 +310,13 @@ def main():
         for fam, wname in winners.items():
             trials.update(recovery_variants(wname, base_trials[wname]))
         res, ev, _ = run_trials(asset, {k: v for k, v in trials.items() if "__" in k},
-                                dates, P, val_aligned, rf, inner, outer)
+                                dates, P, val_aligned, val_fresh, rf, inner, outer)
         res_all = pd.concat([res0, res], ignore_index=True)
         ev_all = pd.concat([ev0, ev], ignore_index=True) if len(ev0) or len(ev) else pd.DataFrame()
         all_res.append(res_all); all_ev.append(ev_all)
         manifest["assets"][asset] = {"status": status, "code": spec["code"],
                                      "first": str(dates[0].date()), "last": str(dates[-1].date()),
+                                     "trimmed_from": trimmed,
                                      "winners": winners}
         print(asset, status, "winners:", winners, flush=True)
     res = pd.concat(all_res, ignore_index=True)

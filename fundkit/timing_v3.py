@@ -35,10 +35,16 @@ from fundkit.lot_accounting import fifo_redeem
 class TP1Cfg:
     q: float
     f: float
-    window: int = 1260          # 5y of trading days for percentile history
-    min_obs: int = 504          # >=2y weekly observations approximated daily
+    window: int = 1260          # percentile history length in REAL observations
+                                # (1260 ~ 5y for daily-published ERP; monthly
+                                # factors must pass ~60)
+    min_obs: int = 104          # >=104 weekly-equivalent real observations
+                                # (monthly factors must pass 24)
     rearm_margin: float = .15
     rearm_weeks: int = 2
+    obs_per_reading: int = 5    # one "weekly reading" per 5 fresh valuation
+                                # observations (daily-published ERP); set 1 for
+                                # monthly factors
 
 
 @dataclass
@@ -92,6 +98,50 @@ class AssetCfg:
     sl_old: bool = False        # legacy R3 stop loss (engine externally driven)
 
 
+# Valuation publication frequency -> TP1 observation-window parameters.
+# Daily-published factors: 1260 obs ~ 5y; monthly factors: 60 obs ~ 5y.
+TP1_FREQ = {"erp": dict(window=1260, min_obs=104, obs_per_reading=5),
+            "yield": dict(window=1260, min_obs=104, obs_per_reading=5),
+            "yield_credit": dict(window=1260, min_obs=104, obs_per_reading=5),
+            "us_market_pe_neg": dict(window=60, min_obs=24, obs_per_reading=1)}
+
+
+def align_valuation(dates, val):
+    """Causal alignment to the trading calendar.
+
+    Returns (value, fresh) arrays: value is the latest observation usable on
+    each day (merge_asof on published+1d); fresh marks the first trading day
+    each real observation became visible. Repeated forward-carried values are
+    never marked fresh, so they cannot inflate the observation count.
+    """
+    aligned = pd.merge_asof(pd.DataFrame({"date": dates}), val, on="date")
+    obs_idx = np.searchsorted(dates, val.date.to_numpy())
+    obs_idx = obs_idx[obs_idx < len(dates)]
+    fresh = np.zeros(len(dates), dtype=bool)
+    fresh[np.unique(obs_idx)] = True
+    return aligned.v.to_numpy(), fresh
+
+ASSETS = {
+    "csi300": {"code": "110020", "kind": "equity", "val": "erp"},
+    "nasdaq100": {"code": "539001", "kind": "equity", "val": "us_market_pe_neg"},
+    "sp500": {"code": "017641", "kind": "equity", "val": "us_market_pe_neg"},
+    "sp500ew": {"code": "096001", "kind": "equity", "val": "us_market_pe_neg"},
+    "gold": {"code": "000218", "kind": "gold", "val": None},
+    "policy_bond": {"code": "008844", "kind": "bond", "val": "yield"},
+    "short_bond": {"code": "003078", "kind": "bond", "val": "yield_credit"},
+    "pure_bond": {"code": "460008", "kind": "bond", "val": "yield"},
+    "active_eq_002849": {"code": "002849", "kind": "equity", "val": "erp"},
+    "active_eq_002597": {"code": "002597", "kind": "equity", "val": "erp"},
+    "active_eq_003026": {"code": "003026", "kind": "equity", "val": "erp"},
+    "active_eq_004496": {"code": "004496", "kind": "equity", "val": "erp"},
+}
+VAL_SLEEVE = {"csi300": "csi", "nasdaq100": "nasdaq", "sp500": "sp500", "sp500ew": "spew",
+              "policy_bond": "policy", "short_bond": "short", "pure_bond": "pure",
+              "active_eq_002849": "csi", "active_eq_002597": "csi",
+              "active_eq_003026": "csi", "active_eq_004496": "csi"}
+
+
+
 def _ma(P, i, h):
     if i + 1 < h:
         return None
@@ -105,10 +155,16 @@ def _sigma(P, i, h=60):
     return float(r.std(ddof=1))
 
 
-def simulate(dates, P, cfg: AssetCfg, val_pct=None, rf_daily=None):
-    """val_pct: optional Series (indexed like dates) of valuation percentile
-    p in [0,1] for TP1 (higher = more expensive). rf_daily: array of daily
-    risk-free simple returns for the momentum hurdle.
+def simulate(dates, P, cfg: AssetCfg, val=None, val_fresh=None, rf_daily=None):
+    """val: optional array (aligned to dates) of RAW valuation attractiveness
+    (e.g. ERP, higher = cheaper), forward-carried between publications.
+    val_fresh: optional boolean array marking days when a NEW valuation
+    observation became visible (causal: first trading day >= published_at+1d).
+    Percentile ranks are computed inside the engine over real observations
+    only -- forward-filled repetitions never count as independent samples.
+    Ties use the midrank rule: p = (less + 0.5*equal)/n, so a constant series
+    is neutral (p=0.5) instead of looking permanently extreme.
+    rf_daily: array of daily risk-free simple returns for the momentum hurdle.
 
     NaN prices mark non-trading days (fund not yet trading, QDII holiday,
     missing NAV): no order executes, signals stay inactive, the unspent daily
@@ -118,13 +174,19 @@ def simulate(dates, P, cfg: AssetCfg, val_pct=None, rf_daily=None):
     n = len(P)
     P = np.asarray(P, dtype=float)
     rf = np.zeros(n) if rf_daily is None else np.asarray(rf_daily, dtype=float)
-    vp = None if val_pct is None else np.asarray(val_pct, dtype=float)
+    vp = None if val is None else np.asarray(val, dtype=float)
+    vf = (np.zeros(n, dtype=bool) if val_fresh is None
+          else np.asarray(val_fresh, dtype=bool))
     lots = []            # (qty, cost)
     cash_reserve = 0.
     pending = []         # (settle_idx, amount) — SL proceeds
     tp_pending = []      # (settle_idx, amount) — TP proceeds awaiting re-entry
     tp_schedules = []    # [start_idx, remaining, days_left]
     tp1_lock = False; tp1_rearm_count = 0
+    # TP1 valuation observation state: real observations only (day, value).
+    val_days = np.flatnonzero(vf & np.isfinite(vp)) if vp is not None else None
+    val_vals = vp[val_days] if val_days is not None else None
+    tp1_read_count = 0   # fresh valuation observations seen since lock
     armed = False; peak = -np.inf
     # TP2 re-arm state: remember the last completed trailing peak and whether
     # the remaining position was profitable on the previous fresh observation.
@@ -213,24 +275,38 @@ def simulate(dates, P, cfg: AssetCfg, val_pct=None, rf_daily=None):
                     if cfg.reinvest and cash_reserve > 1e-8:
                         release_left = cash_reserve; release_days_left = cfg.release_days
             scale = sl_cfg.a if stop else 1.
+        # ---- TP1 valuation state: updates on every fresh day (even when the
+        # position is unprofitable) so rearm readings stay consecutive ----
+        tp1_trigger = False
+        if cfg.tp1 and fresh and val_days is not None and len(val_days):
+            ptr = int(np.searchsorted(val_days, j, "right"))
+            if ptr > 0:
+                v_now = float(val_vals[ptr - 1])
+                hist = val_vals[max(0, ptr - 1 - cfg.tp1.window):ptr - 1]
+                hist = hist[np.isfinite(hist)]
+                if len(hist) >= cfg.tp1.min_obs:
+                    p_now = (float((hist < v_now).sum())
+                             + 0.5 * float((hist == v_now).sum())) / len(hist)
+                    new_obs = val_days[ptr - 1] == j
+                    if tp1_lock:
+                        if new_obs:
+                            tp1_read_count += 1
+                            if tp1_read_count % cfg.tp1.obs_per_reading == 0:
+                                if p_now >= cfg.tp1.q + cfg.tp1.rearm_margin:
+                                    tp1_rearm_count += 1
+                                    if tp1_rearm_count >= cfg.tp1.rearm_weeks:
+                                        tp1_lock = False
+                                        tp1_rearm_count = 0; tp1_read_count = 0
+                                else:
+                                    tp1_rearm_count = 0  # must be consecutive
+                    elif p_now <= cfg.tp1.q:  # attractiveness pct: low = expensive
+                        tp1_trigger = True
         # ---- take profits (only when not in stop and profitable) ----
         if fresh and not stop and qty > 0 and gain > 0:
             sell_frac = 0.; tp_kind = None
-            if cfg.tp1 and vp is not None and np.isfinite(vp[j]):
-                lo = max(0, j - cfg.tp1.window + 1)
-                hist = vp[lo:j]
-                hist = hist[np.isfinite(hist)]
-                if len(hist) >= cfg.tp1.min_obs // 5:
-                    p_now = float((hist < vp[j]).mean())
-                    if tp1_lock:
-                        # weekly readings approximated by fresh-flag groups of 5
-                        if p_now >= cfg.tp1.q + cfg.tp1.rearm_margin and j % 5 == 0:
-                            tp1_rearm_count += 1
-                            if tp1_rearm_count >= cfg.tp1.rearm_weeks:
-                                tp1_lock = False; tp1_rearm_count = 0
-                    elif p_now <= cfg.tp1.q:  # attractiveness percentile: low = expensive
-                        sell_frac = max(sell_frac, cfg.tp1.f); tp_kind = "TP1"
-                        tp1_lock = True; tp1_rearm_count = 0
+            if tp1_trigger:
+                sell_frac = max(sell_frac, cfg.tp1.f); tp_kind = "TP1"
+                tp1_lock = True; tp1_rearm_count = 0; tp1_read_count = 0
             if cfg.tp2 and tradable:
                 if not armed:
                     first_arm = (not np.isfinite(tp2_last_peak) and gain >= cfg.tp2.g0)

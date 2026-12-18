@@ -1,0 +1,53 @@
+{
+  "status": "RESEARCH_ONLY_SEEN_HISTORY",
+  "reason": "single-asset csi300 timing run is EXPLORATORY_ONLY (2 inner folds); no strategy validated; configs predeclared grid centers / frozen SL1",
+  "windows": [
+    [
+      "train",
+      "2024-04-15",
+      "2025-06-30"
+    ],
+    [
+      "test",
+      "2025-07-01",
+      "2026-12-11"
+    ],
+    [
+      "full",
+      "2021-08-09",
+      "2026-12-11"
+    ]
+  ],
+  "plan": {
+    "019736": 10,
+    "539001": 10,
+    "019441": 5,
+    "019172": 10,
+    "016452": 10,
+    "017641": 10,
+    "096001": 50,
+    "110020": 100,
+    "000218": 100,
+    "008844": 260.0,
+    "003078": 260.0,
+    "460008": 225.0,
+    "002849": 112.5,
+    "002597": 112.5,
+    "003026": 112.5,
+    "004496": 112.5
+  },
+  "strategies": {
+    "R0": "{}",
+    "R_TP1": "{'tp1': TP1Cfg(q=0.1, f=0.25, window=1260, min_obs=104, rearm_margin=0.15, rearm_weeks=2, obs_per_reading=5)}",
+    "R_TP2": "{'tp2': TP2Cfg(g0=0.2, d=0.1, f=0.25, trend_confirm=True, k=None, d_min=0.03)}",
+    "R_SL1": "{'sl1': SL1Cfg(H=252, c=1, f=0.25, r=1, a=1.0)}",
+    "R_SL2": "{'sl2': SL2Cfg(k=2, d_fixed=None, d_floor=0.05, c=1, f=0.25, r=1, a=1.0, recover='ma63')}",
+    "R_TP1_SL1": "{'tp1': TP1Cfg(q=0.1, f=0.25, window=1260, min_obs=104, rearm_margin=0.15, rearm_weeks=2, obs_per_reading=5), 'sl1': SL1Cfg(H=252, c=1, f=0.25, r=1, a=1.0)}",
+    "R_TP2_SL1": "{'tp2': TP2Cfg(g0=0.2, d=0.1, f=0.25, trend_confirm=True, k=None, d_min=0.03), 'sl1': SL1Cfg(H=252, c=1, f=0.25, r=1, a=1.0)}"
+  },
+  "notes": [
+    "sleeve-additive combination; other legs static; amounts unchanged",
+    "fees from caps_asof snapshot; redeem fee 0.05% scenario",
+    "all results pseudo-OOS / seen history"
+  ]
+}

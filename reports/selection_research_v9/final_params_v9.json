@@ -1,0 +1,25 @@
+{
+  "status": "V9 research freeze; NO strategy promoted to live execution",
+  "as_of": "2026-12-18",
+  "selection": {
+    "model": "M0 (frozen, UNVALIDATED as forward selector)",
+    "evidence": "reports/selection_research_v9/selection/: vs true PEER_EQUAL benchmark, M0 Top1/3/10 test_seen win rates 39%/40%/36%, median excess negative; PURE_RETURN 53%/57%/59%. Train-segment M0 wins 55-62% do not replicate out of sample.",
+    "decision": "keep M0 as descriptive score only; no re-fit; no fund replacement"
+  },
+  "csi300_timing": {
+    "data": "ERP = 1/PE(csindex 000300) - gov10y(chinamoney), raw observations, midrank percentile over 1260-obs window, min_obs=104, weekly reading = 5 fresh obs",
+    "status": "EXPLORATORY_ONLY - fail-closed RF trims series to 2019-01-02 leaving 2 inner folds; TP1 fired 0 times inside inner validation folds (all triggers 2019-08/2020-07 warmup); formal acceptance gates not met",
+    "validated_strategies": [],
+    "unvalidated": ["TP1 (all q,f)", "TP2 (all grid)", "TP2vol", "SL1", "SL2vol", "SL2fix"],
+    "decision": "CSI300 remains S0 static daily buy; ERP extreme valuation is a manual warning input only"
+  },
+  "joint": {
+    "reference": "reports/selection_research_v9/joint/joint_comparison.csv",
+    "note": "R0 vs R_TP1/R_TP2/R_SL1/R_SL2/R_TP1_SL1/R_TP2_SL1 all within +/-0.2pp TWR across train/test/full; no substantive improvement; research-only",
+    "decision": "keep existing 305 protected plan and 1500/day plan unchanged, static"
+  },
+  "protected_305": {
+    "019736": 10, "539001": 10, "019441": 5, "019172": 10, "016452": 10,
+    "017641": 10, "096001": 50, "110020": 100, "000218": 100
+  }
+}

@@ -1,0 +1,19 @@
+{
+  "status": "SURVIVOR_PROXY_SEEN_HISTORY",
+  "asof": "2026-12-11",
+  "cutoff": "2024-01-01",
+  "holds": [
+    6,
+    12,
+    36
+  ],
+  "fee_round_trip_proxy": 0.001,
+  "notes": [
+    "PEER_EQUAL = daily-rebalanced equal-weight of all eligible cohort peers with window coverage; per-day mean uses available NAV pairs only, no forward fill.",
+    "CATEGORY_INDEX only where a local index series exists (CSI300 PRICE index, CNY gold price); price indices, not total return -> PROXY; all other classes BLOCKED.",
+    "OLD_SELECTION = frozen held codes mapped by current class file.",
+    "Historical caps/fees unavailable -> fee scenario proxy; unexecuted amounts BLOCKED.",
+    "Turnover across formations and cash share not modelled in single-formation baskets.",
+    "Current catalogue is survivor-only: no liquidated/merged funds."
+  ]
+}
