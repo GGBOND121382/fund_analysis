@@ -1,0 +1,23 @@
+{
+  "hypotheses": {
+    "H1": "faster recovery r=1 + re-entry reduces missed rebound",
+    "H2": "milder f=0.25 lowers TWR sacrifice, smaller MDD gain",
+    "H3": "a=0.5 dominates a=0 for TWR at similar MDD",
+    "H4": "scheduled TP re-entry beats parking cash"
+  },
+  "grid": "V3 frozen grid + winner-centered recovery variants (bounded)",
+  "note": "pseudo-OOS; selection on inner folds, outer reported once",
+  "selected_assets": [
+    "csi300"
+  ],
+  "assets": {
+    "csi300": {
+      "status": "EXPLORATORY_ONLY",
+      "code": "110020",
+      "first": "2019-01-02",
+      "last": "2026-12-11",
+      "trimmed_from": "2017-10-13",
+      "winners": {}
+    }
+  }
+}

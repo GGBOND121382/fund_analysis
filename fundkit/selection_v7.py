@@ -28,17 +28,46 @@ def compositions(n,k):
     for i in range(n+1):
         for tail in compositions(n-i,k-1): yield (i,)+tail
 
-def score_products(frame):
-    """One representative share per product BEFORE percentile ranking.
-    Caller must select representative using information known at formation.
+def score_products(frame, *, representative_order=None):
+    """Score one representative share per product before percentile ranking.
+
+    representative_order is information-set specific:
+    - Current board: pass ("front_fee", "code") to select the lowest published
+      entry-fee share, with code as a deterministic tie-break.
+    - Historical replay: omit it; code order is only a deterministic proxy
+      because historical share-class fee schedules are unavailable. It is
+      NOT a claim that the selected historical share was cheapest.
+
+    Incomplete share classes are removed before representative selection, so
+    an unscored class cannot suppress another class with valid metrics.
     """
-    g=frame.sort_values("code").drop_duplicates("product_key").copy()
-    g=g[np.isfinite(g[["R","D","A","L","M"]]).all(axis=1)]
-    if len(g)<2: return g.iloc[:0]
-    g=score_cohort(g.set_index("code")).reset_index()
+    if frame.empty:
+        return frame.copy()
+    required = ["R", "D", "A", "L", "M", "product_key", "code"]
+    missing = [c for c in required if c not in frame.columns]
+    if missing:
+        raise ValueError(f"score_products missing columns: {missing}")
+    g = frame[np.isfinite(frame[["R", "D", "A", "L", "M"]]).all(axis=1)].copy()
+    if representative_order is None:
+        order = ["code"]
+    elif isinstance(representative_order, str):
+        order = [representative_order]
+    else:
+        order = list(representative_order)
+    missing_order = [c for c in order if c not in g.columns]
+    if missing_order:
+        raise ValueError(f"representative_order columns missing: {missing_order}")
+    if "code" not in order:
+        order.append("code")
+    g = g.sort_values(order, kind="mergesort", na_position="last")
+    g = g.drop_duplicates("product_key", keep="first").copy()
+    if len(g) < 2:
+        return g.iloc[:0]
+    g = score_cohort(g.set_index("code")).reset_index()
     for w in WEIGHTS8:
-        g[w]=(g["C_"+w]+g["B_"+w])/2
-    g["PURE_RETURN"]=g.p_R
+        g[w] = (g["C_" + w] + g["B_" + w]) / 2
+    g["EQUAL_SCORE"] = g["EQUAL"]
+    g["PURE_RETURN"] = g.p_R
     return g
 
 def path_stats(value):

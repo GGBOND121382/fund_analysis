@@ -18,25 +18,23 @@
 - 核对归档 `reports/selection_parameter_v4/timing/timing_parameter_summary.csv` 与原始 `timing_trials.csv`：**数值本身可复现**（同一公式重算的 dR_median/dD_median/events 与归档一致，包括 NaN），问题在有效性标记。
 - 归档汇总 53 个非空单元格中 **52 个为 NaN 指标 + validated=true**。根因：V4 版 `tiers()` 的有效性门槛仅为 `events >= 3`，未检查指标有限性与 fold 覆盖；且归档 `timing_events.csv` 无 fold 列，`folds_with_events` 无法事后核算。
 - 现行代码（V6 起）已改为 `events>=3 且 folds_with_events>=2 且 valid_folds>=3 且 dR_median/dD_median 有限`，并在运行时给事件标注 fold。
-- 用原参数候选集合完整重跑（`scripts/timing_v4_recovery.py --out reports/audit_v8/timing`，未扩大搜索范围）：`timing_trials.csv` 9837 行（inner1-3/outer1-3）、`timing_events.csv` 61056 行（含 fold 标注）、`timing_parameter_summary.csv` 130 个 validated 单元格 **0 个 NaN+validated**。归档 winner 不得视为已验证的结论维持；以本轮再生汇总为准。
+- 用原参数候选集合完整重跑（`scripts/timing_v4_recovery.py --out reports/audit_v8/timing`，未扩大搜索范围）：`timing_trials.csv` 9837 行（inner1-3/outer1-3）、`timing_events.csv` 61056 行（含 fold 标注）、`timing_parameter_summary.csv` 130 个具备内层事件覆盖和有限指标的单元格，0 个 NaN+事件覆盖合格。**原输出中的 `validated=true` 只是内层事件数量/窗口覆盖检查，不代表策略通过外层验证或可晋级**；V9 将该字段改名为 `event_coverage_ok`，并增加 `evidence_status=INNER_SCREEN_ONLY`。
 
-## 3. Top1 / Top3 / Top10 前瞻选基能力
+V9 另发现并修复两项交易核算偏差：
+- TP2 在一次部分卖出后会因剩余收益仍高于 g0 而立即重新武装，没有遵守“超过上轮峰值或完整的非盈利到盈利转换”条件。V8 所有 TP2 事件数、候选参数和含 TP2 回测结果撤回，必须用 V9 状态机重跑。
+- timing_v3 的 SL/TP、final_strategy 的 SL1 分支原先按所有 lot 比例削减成本，而原任务书要求 FIFO。V9 已统一使用 fifo_redeem。所有依赖剩余成本/盈利门槛的 TP1、TP2 及 TP/SL 联合结果必须重跑；纯 SL1/SL2 触发规则不依赖成本基础，其价格触发和组合现金流不因 FIFO 改变，但事件 gain 记录需按 FIFO 复核。
 
-`scripts/selection_v7_boards.py --feature-dir reports/economic_v7/features --out reports/audit_v8/boards`（按名称排除美元/港元/欧元等外币份额；M0 冻结，`chosen={}`）。
+## 3. Top1 / Top3 / Top10 选基能力：原报告比较口径撤回
 
-test_seen 段 M0 相对同类等权（EQUAL）基准的超额中位数胜率：
+`scripts/selection_v7_boards.py` 中 `RULES=list(WEIGHTS8)+["PURE_RETURN"]`；`fundkit/selection_v3.py` 的 `WEIGHTS8["EQUAL"]=(.25,.25,.25,.25)`，表示四个评分指标等权，不是同类基金全体等权持有组合。
 
-| k | 单元格数 | M0 胜率 | 超额中位数 |
-|---|---:|---:|---:|
-| 1 | 300 | 42% | +0.0000 |
-| 3 | 292 | 53% | +0.0001 |
-| 10 | 260 | 70% | +0.0012 |
+因此，原报告将 EQUAL 描述为“同类等权基准”不准确。现有 `ranking_trials.csv` 记录的是不同评分规则各自选出的 Top-k 组合，没有显式生成同类全部合格基金等权组合或对应的指数基准组合。原报告中的 42%/53%/70% 及其“选基胜率”解释，在完成显式基准重算前撤回，不用于算法晋级或标的更换。
 
-结论：**M0 在 Top1 上无前瞻选基能力（胜率低于抛硬币），Top3 基本中性，Top10 仅有弱的正向宽度效应**。各单元格 trial 数仅 4–6，且全部为 pseudo-OOS。诊断性评分 winner 一律不得升级为已验证参数。输出：`ranking_trials.csv`（k=1/3/10）、`ranking_summary.csv`、`ranking_rules.csv`、`category_top10.csv`、`fused_top10.csv`。
+当前可确认的结论仅为：M0 仍是冻结的描述性排序基线；V8 没有提供足够、口径正确的证据证明 M0 Top1/Top3/Top10 相对同类全体等权基准具有稳定优势。所有历史窗口仍为 pseudo-OOS，且基金池存在幸存者偏差。后续必须单独生成 PEER_EQUAL（同类全体等权）和可获得时的 CATEGORY_INDEX 基准，再以相同形成日、持有期、交易成本和可投资基金池进行配对比较。输出仍包括 `ranking_trials.csv`、`ranking_summary.csv`、`ranking_rules.csv`、`category_top10.csv`、`fused_top10.csv`。
 
 ## 4. 同类基准对照与数据可得性核查
 
-- 同类基准： boards 的 EQUAL 同类等权即同类基准对照；指数基金目前仅能以 M0 代理排名，跟踪误差/跟踪偏离需要基准指数数据 —— **DATA_BLOCKED**，不得声称已验证指数基金的跟踪质量。
+- 同类基准：boards 中的 EQUAL 是四个评分指标等权，不是同类全体等权组合；当前代码尚未生成 PEER_EQUAL 基准。故同类全体等权对照仍 **DATA_BLOCKED**。指数基金目前仅能以 M0 代理排名，跟踪误差/跟踪偏离需要精确基准指数数据 —— **DATA_BLOCKED**，不得声称已验证指数基金的跟踪质量。
 - 历史基金池：当前目录非历史可投资全集（survivor proxy），已清退/转型基金的结果缺失 —— 标记 `SURVIVOR_PROXY_SEEN_HISTORY`。
 - 份额与费用：历史代表份额按代码、当前代表份额按前端费；持续费率表缺失；历史申购限额/费率以当前快照为情景假设 —— **DATA_BLOCKED（历史真实费率/限额）**。
 - 外币份额：已在 boards 按名称排除；跨币种份额的完整审计（如美元份额与人民币份额的净值口径）仍 **DATA_BLOCKED**。

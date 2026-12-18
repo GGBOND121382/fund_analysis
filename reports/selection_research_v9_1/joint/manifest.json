@@ -1,0 +1,24 @@
+{
+  "status": "SEEN_HISTORY/pseudo-OOS; outer validation FAILED for SL1 (see outer_evaluation.csv) -> nothing promoted",
+  "frozen": "/root/fund_analysis/reports/selection_research_v9_1/timing_csi300/frozen_params.json",
+  "windows": [
+    [
+      "train",
+      "2024-04-15",
+      "2025-06-30"
+    ],
+    [
+      "test",
+      "2025-07-01",
+      "2026-12-11"
+    ],
+    [
+      "full",
+      "2021-08-09",
+      "2026-12-11"
+    ]
+  ],
+  "tp_module": "NOT_VALIDATED",
+  "sl_module": "SL1",
+  "note": "configs loaded from frozen_params.json with grid hash verification"
+}

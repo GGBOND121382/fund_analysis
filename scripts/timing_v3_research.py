@@ -23,6 +23,7 @@ import pandas as pd
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 from fundkit.timing_v3 import (AssetCfg, TP1Cfg, TP2Cfg, SL1Cfg, SL2Cfg,
+                                TP1_FREQ, align_valuation,
                                simulate, perf_stats)
 
 BUY = 100.
@@ -120,12 +121,14 @@ def fold_stats(dates, units, folds):
     return out
 
 
-def run_asset(asset, spec, dates, P, val, rf, inner, outer):
+def run_asset(asset, spec, dates, P, val, val_fresh, rf, inner, outer, val_hist=None):
     eq = spec["kind"] in ("equity", "gold")
     trials = [("TP0_SL0", AssetCfg(code=asset, buy_daily=BUY))]
     if val is not None:
         for q, f in product((.05, .10, .20), (.10, .25, .50)):
-            trials.append((f"TP1_q{q}_f{f}", AssetCfg(code=asset, buy_daily=BUY, tp1=TP1Cfg(q=q, f=f))))
+            tp1_kw = TP1_FREQ[spec["val"]]
+            trials.append((f"TP1_q{q}_f{f}", AssetCfg(code=asset, buy_daily=BUY,
+                                                     tp1=TP1Cfg(q=q, f=f, **tp1_kw))))
     if eq:
         g0s, ds, dmin = (.10, .20, .30), (.05, .10, .15), .03
     else:
@@ -147,7 +150,7 @@ def run_asset(asset, spec, dates, P, val, rf, inner, outer):
     events = []
     store = {}
     for name, cfg in trials:
-        r = simulate(dates, P, cfg, val_pct=val, rf_daily=rf)
+        r = simulate(dates, P, cfg, val=val, val_fresh=val_fresh, rf_daily=rf, val_hist=val_hist)
         st = perf_stats(dates, r["wealth"], BUY)
         fi = fold_stats(dates, st["units"], inner)
         fo = fold_stats(dates, st["units"], outer)
@@ -229,13 +232,13 @@ def main():
         except FileNotFoundError:
             manifest["assets"][asset] = {"status": "DATA_BLOCKED no series"}; continue
         val = load_attractiveness(a.factors, asset)
-        val_aligned = None
+        val_aligned = None; val_fresh = None
         if val is not None:
-            val_aligned = pd.merge_asof(pd.DataFrame({"date": dates}), val, on="date").v.to_numpy()
+            val_aligned, val_fresh, val_prior = align_valuation(dates, val)
         rf = rf_map.reindex(dates).ffill().fillna(0.).to_numpy()
         inner, outer = make_folds(dates)
         status = "OK" if len(inner) >= 3 and len(outer) == 3 else "EXPLORATORY_ONLY"
-        res, ev, decisions, _ = run_asset(asset, spec, dates, P, val_aligned, rf, inner, outer)
+        res, ev, decisions, _ = run_asset(asset, spec, dates, P, val_aligned, val_fresh, rf, inner, outer, val_hist=val_prior)
         all_res.append(res); all_ev.append(ev)
         manifest["assets"][asset] = {
             "status": status, "first": str(dates[0].date()), "last": str(dates[-1].date()),

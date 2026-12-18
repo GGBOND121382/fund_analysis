@@ -20,7 +20,20 @@ SL1_V4 = SL1Cfg(H=252, c=1, f=0.25, r=1, a=1.0)
 
 
 def _real_window(start="2019-01-02", end="2026-12-11"):
-    """Real 110020 prices + ERP score on the CSI300 trading calendar."""
+    """Real 110020 prices + ERP score on the CSI300 trading calendar.
+
+    These raw replay inputs are intentionally not committed to GitHub. Keep
+    the equivalence tests active in the local research environment, but skip
+    them explicitly in CI when the required local datasets are absent.
+    """
+    required = [
+        ROOT / "data/factors/daily.csv",
+        ROOT / "data/all_funds/total_return/110020.csv",
+        ROOT / "data/long_dca/factors_augmented.csv",
+    ]
+    missing = [str(p.relative_to(ROOT)) for p in required if not p.exists()]
+    if missing:
+        raise unittest.SkipTest("requires local replay data not present in CI: " + ", ".join(missing))
     dly = pd.read_csv(ROOT / "data/factors/daily.csv")
     dly.date = pd.to_datetime(dly.date)
     cal = dly[dly.csi300_price_index.notna()].drop_duplicates("date") \
@@ -45,6 +58,31 @@ def _synth(n=400, seed=7, start="2020-01-01"):
     P = 100 * np.exp(np.cumsum(r))
     score = np.zeros(n)
     return dates, P, score
+
+
+class TestFifoExecutionIntegration(unittest.TestCase):
+    def test_combo_step_sl1_redeems_oldest_lot_first(self):
+        from fundkit.final_strategy import combo_initial_state, combo_step
+        state = combo_initial_state()
+        state["lots"] = [[10., 10.], [10., 30.]]
+        state["hist"] = [1., 1., 1.]
+        cfg = SL1Cfg(H=2, c=1, f=.5, r=1, a=1.)
+        advice, updated = combo_step(
+            state, pd.Timestamp("2024-01-02"), .8, .8, 0., 0.,
+            sl1_cfg=cfg, rf_window=np.zeros(2))
+        self.assertEqual(advice["sell_kind"], "SL_SELL")
+        self.assertEqual(updated["lots"], [[10., 30.]])
+
+    def test_combo_step_tp_redeems_oldest_lot_first(self):
+        from fundkit.final_strategy import combo_initial_state, combo_step
+        state = combo_initial_state()
+        state["lots"] = [[10., 4.], [10., 8.]]
+        cfg = TakeProfitCfg(gain_min=.1, sell_frac=.5)
+        advice, updated = combo_step(
+            state, pd.Timestamp("2024-01-02"), .8, .8, -1., 0.,
+            tp_cfg=cfg)
+        self.assertEqual(advice["sell_kind"], "TP_SELL")
+        self.assertEqual(updated["lots"], [[10., 8.]])
 
 
 class TestReferenceEquivalence(unittest.TestCase):

@@ -1,16 +1,20 @@
-"""Final executable investment system (V3-V7 consolidated).
+"""Final executable investment system (V3-V7 consolidated, V8/V9.1 timing decision).
 
 Frozen plan: fixed 305 CNY/day core + 1195 CNY/day new money (1500
 total; original allocation retained by the 2026-12 joint optimization, see
-reports/joint_grid/REPORT.md). The active CSI300-sleeve rule is now the V4
-SL1 fast-recovery trend stop (S2): it is the only timing rule with
-consistently non-negative evidence across the sleeve long history (TWR
-+0.54pp, MDD -4.8pp) and every joint-grid window (never worse, small
-positive). The valuation take-profit (S1) is DEMOTED to a warning-only
-input: it never triggered after 2021-08 and its long-history effect is
-slightly negative; S3 (S1+S2) is strictly worse than S2 alone.
+reports/joint_grid/REPORT.md). CSI300 sleeve runs S0 = plain static DCA
+with NO automatic take-profit / stop-loss: the V9.1 rerun
+(reports/selection_research_v9_1/) re-validated all timing families on
+repaired data (ERP history window fixed, real CGB risk-free 2011-2018,
+min_obs in true weekly units) and 0/127 configs passed outer acceptance --
+TP1/TP2/TP2vol failed the event gate (too few triggers), SL1 passed inner
+but lost 13.9-15.1pp annualized in the outer rebound folds (regime
+dependent), SL2 variants showed no inner joint improvement. The earlier
+S2 (V4 SL1 trend stop) is therefore kept RESEARCH-ONLY; the valuation
+take-profit (S1) remains a manual warning input only.
 
-Rule rationale (evidence base, see reports/final/REPORT.md):
+Rule rationale (evidence base, see reports/final/REPORT.md and
+reports/selection_research_v9_1/REPORT.md):
 - Extreme valuation: trailing-5y ERP percentile <= -0.8 (bottom decile of
   cheapness = top-decile expensiveness). Decile is a standard economic
   threshold; on 2018-2026 data it fires only in the 2020-12..2021-03 bubble.
@@ -21,9 +25,10 @@ Rule rationale (evidence base, see reports/final/REPORT.md):
   (V4 H4: scheduled re-entry beats parking cash; csi300 tp_reentry_days=10).
 - Re-arm hysteresis at -0.6: no repeated selling while valuation stays
   extreme; re-arms only after a 10pp normalization band.
-- NO stop-loss: all V4-V6 evidence (depth->forward-return mean reversion,
-  TSMOM gates, event attribution) rejects stop-loss boundaries for CSI300.
-  Deep drawdowns raise a WARNING for manual review instead.
+- NO stop-loss: V4-V6 evidence rejected stop-loss boundaries for CSI300,
+  and the V9.1 rerun confirmed the trend stop is regime dependent
+  (inner bear-market gains reversed in outer rebound folds). Deep drawdowns
+  raise a WARNING for manual review instead.
 - Daily buy continues through everything (fixed plan is never interrupted).
 
 Decisions use yesterday's signal and yesterday's marks; execution at today's
@@ -33,6 +38,8 @@ from __future__ import annotations
 from dataclasses import dataclass
 import numpy as np
 import pandas as pd
+
+from fundkit.lot_accounting import fifo_redeem
 
 # ---- frozen final plan (CNY per trading day) ----
 # FIXED305 core: CSI300 100 / NASDAQ100 45 / S&P500 10 / S&P500EW 50 / gold 100.
@@ -53,8 +60,8 @@ CSI300_CODE = "110020"
 
 WARNING_DRAWDOWN = 0.15  # manual-review alert on sleeve drawdown; never auto-sells
 
-# Active CSI300 rule (final): S2 = V4 SL1 fast-recovery trend stop.
-CSI300_STRATEGY = "S0"  # V8: S2 research only until revalidated
+# Active CSI300 rule (final, V9.1): S0 = static DCA, no auto TP/SL.
+CSI300_STRATEGY = "S0"  # V9.1: all timing families failed outer validation
 from fundkit.timing_v3 import SL1Cfg as _SL1Cfg  # noqa: E402
 SL1_V4 = _SL1Cfg(H=252, c=1, f=0.25, r=1, a=1.0)
 SL1_SETTLE_DAYS = 3       # scenario assumption (real settlement unverifiable)
@@ -113,17 +120,7 @@ def replay_csi300(dates, P, score, daily_buy, cfg: TakeProfitCfg | None = None):
         # ---- executions at today's NAV ----
         if sell_amt > 0 and np.isfinite(P[i]):
             qty_sell = sell_amt / P[i]
-            left = qty_sell
-            newlots = []
-            for q, c in lots:  # FIFO
-                take = min(q, left)
-                if take > 0:
-                    left -= take
-                    if q - take > 1e-15:
-                        newlots.append((q - take, c * (q - take) / q))
-                else:
-                    newlots.append((q, c))
-            lots = newlots
+            lots = fifo_redeem(lots, qty_sell)
             proceeds = sell_amt * (1 - cfg.fee_redeem)
             cash += proceeds
             reentry_left += proceeds
@@ -311,8 +308,7 @@ def replay_csi300_combo(dates, P, score, daily_buy,
         # ---- executions at today's NAV ----
         if sl_sell > 0 and tradable:
             take = sl1_cfg.f * qty
-            ratio = take / qty
-            lots = [(q - q * ratio, c * (1 - ratio)) for q, c in lots if q - q * ratio > 1e-15]
+            lots = fifo_redeem(lots, take)
             proceeds = take * P[i] * (1 - fee_redeem)
             pending.append((i + settle_days, proceeds))
             events.append({"date": dates[i], "kind": "SL_SELL",
@@ -320,17 +316,7 @@ def replay_csi300_combo(dates, P, score, daily_buy,
         if tp_sell > 0 and tradable:
             locked = locked or tp_arm
             qty_sell = tp_sell / P[i]
-            left = qty_sell
-            newlots = []
-            for q, c in lots:  # FIFO (S1 frozen accounting)
-                tk = min(q, left)
-                if tk > 0:
-                    left -= tk
-                    if q - tk > 1e-15:
-                        newlots.append((q - tk, c * (q - tk) / q))
-                else:
-                    newlots.append((q, c))
-            lots = newlots
+            lots = fifo_redeem(lots, qty_sell)
             proceeds = tp_sell * (1 - fee_redeem)
             cash += proceeds
             reentry_left += proceeds
@@ -494,9 +480,7 @@ def combo_step(state, date, P_i, P_j, score_j, daily_buy,
     # executions
     if sl_sell > 0 and tradable:
         take = sl1_cfg.f * qty
-        ratio = take / qty
-        s["lots"] = [[q - q * ratio, c * (1 - ratio)] for q, c in s["lots"]
-                     if q - q * ratio > 1e-15]
+        s["lots"] = fifo_redeem(s["lots"], take)
         proceeds = take * P_i * (1 - fee_redeem)
         s["pending"].append([session + settle_days, proceeds])
         advice["sell"] = float(take * P_i)
@@ -507,17 +491,7 @@ def combo_step(state, date, P_i, P_j, score_j, daily_buy,
     if tp_sell > 0 and tradable:
         s["locked"] = s["locked"] or tp_arm
         qty_sell = tp_sell / P_i
-        left = qty_sell
-        newlots = []
-        for q, c in s["lots"]:
-            tk = min(q, left)
-            if tk > 0:
-                left -= tk
-                if q - tk > 1e-15:
-                    newlots.append([q - tk, c * (q - tk) / q])
-            else:
-                newlots.append([q, c])
-        s["lots"] = newlots
+        s["lots"] = fifo_redeem(s["lots"], qty_sell)
         proceeds = tp_sell * (1 - fee_redeem)
         s["cash"] += proceeds
         s["reentry_left"] += proceeds
