@@ -121,7 +121,7 @@ def fold_stats(dates, units, folds):
     return out
 
 
-def run_asset(asset, spec, dates, P, val, val_fresh, rf, inner, outer):
+def run_asset(asset, spec, dates, P, val, val_fresh, rf, inner, outer, val_hist=None):
     eq = spec["kind"] in ("equity", "gold")
     trials = [("TP0_SL0", AssetCfg(code=asset, buy_daily=BUY))]
     if val is not None:
@@ -150,7 +150,7 @@ def run_asset(asset, spec, dates, P, val, val_fresh, rf, inner, outer):
     events = []
     store = {}
     for name, cfg in trials:
-        r = simulate(dates, P, cfg, val=val, val_fresh=val_fresh, rf_daily=rf)
+        r = simulate(dates, P, cfg, val=val, val_fresh=val_fresh, rf_daily=rf, val_hist=val_hist)
         st = perf_stats(dates, r["wealth"], BUY)
         fi = fold_stats(dates, st["units"], inner)
         fo = fold_stats(dates, st["units"], outer)
@@ -234,11 +234,11 @@ def main():
         val = load_attractiveness(a.factors, asset)
         val_aligned = None; val_fresh = None
         if val is not None:
-            val_aligned, val_fresh = align_valuation(dates, val)
+            val_aligned, val_fresh, val_prior = align_valuation(dates, val)
         rf = rf_map.reindex(dates).ffill().fillna(0.).to_numpy()
         inner, outer = make_folds(dates)
         status = "OK" if len(inner) >= 3 and len(outer) == 3 else "EXPLORATORY_ONLY"
-        res, ev, decisions, _ = run_asset(asset, spec, dates, P, val_aligned, val_fresh, rf, inner, outer)
+        res, ev, decisions, _ = run_asset(asset, spec, dates, P, val_aligned, val_fresh, rf, inner, outer, val_hist=val_prior)
         all_res.append(res); all_ev.append(ev)
         manifest["assets"][asset] = {
             "status": status, "first": str(dates[0].date()), "last": str(dates[-1].date()),

@@ -153,11 +153,11 @@ def recovery_variants(name, cfg):
     return out
 
 
-def run_trials(asset, trials, dates, P, val, val_fresh, rf, inner, outer):
+def run_trials(asset, trials, dates, P, val, val_fresh, rf, inner, outer, val_hist=None):
     rows, events = [], []
     stores = {}
     for name, cfg in trials.items():
-        r = simulate(dates, P, cfg, val=val, val_fresh=val_fresh, rf_daily=rf)
+        r = simulate(dates, P, cfg, val=val, val_fresh=val_fresh, rf_daily=rf, val_hist=val_hist)
         st = perf_stats(dates, r["wealth"], BUY)
         fi, fo = fold_stats(dates, st["units"], inner), fold_stats(dates, st["units"], outer)
         stores[name] = st
@@ -275,7 +275,7 @@ def main():
         val = load_attractiveness(a.factors, asset) if spec["val"] else None
         val_aligned = None; val_fresh = None
         if val is not None:
-            val_aligned, val_fresh = align_valuation(dates, val)
+            val_aligned, val_fresh, val_prior = align_valuation(dates, val)
         try:
             rf = align_risk_free(rf_map, dates)
         except ValueError:
@@ -285,7 +285,7 @@ def main():
         inner, outer = make_folds(dates)
         status = "OK" if len(inner) >= 3 and len(outer) == 3 else "EXPLORATORY_ONLY"
         base_trials = build_base_trials(asset, spec, val_aligned is not None)
-        res0, ev0, _ = run_trials(asset, base_trials, dates, P, val_aligned, val_fresh, rf, inner, outer)
+        res0, ev0, _ = run_trials(asset, base_trials, dates, P, val_aligned, val_fresh, rf, inner, outer, val_hist=val_prior)
         # inner winners per family (V3 gates, classification only in v4)
         winners = {}
         b_in = res0[(res0.trial == "TP0_SL0") & res0.fold.str.startswith("inner")].set_index("fold")
@@ -310,7 +310,7 @@ def main():
         for fam, wname in winners.items():
             trials.update(recovery_variants(wname, base_trials[wname]))
         res, ev, _ = run_trials(asset, {k: v for k, v in trials.items() if "__" in k},
-                                dates, P, val_aligned, val_fresh, rf, inner, outer)
+                                dates, P, val_aligned, val_fresh, rf, inner, outer, val_hist=val_prior)
         res_all = pd.concat([res0, res], ignore_index=True)
         ev_all = pd.concat([ev0, ev], ignore_index=True) if len(ev0) or len(ev) else pd.DataFrame()
         all_res.append(res_all); all_ev.append(ev_all)

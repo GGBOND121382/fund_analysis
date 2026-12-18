@@ -38,8 +38,9 @@ class TP1Cfg:
     window: int = 1260          # percentile history length in REAL observations
                                 # (1260 ~ 5y for daily-published ERP; monthly
                                 # factors must pass ~60)
-    min_obs: int = 104          # >=104 weekly-equivalent real observations
-                                # (monthly factors must pass 24)
+    min_obs: int = 520          # >=104 weekly readings of real observations
+                                # (5 obs/reading for daily-published factors;
+                                # monthly factors pass 24 via TP1_FREQ)
     rearm_margin: float = .15
     rearm_weeks: int = 2
     obs_per_reading: int = 5    # one "weekly reading" per 5 fresh valuation
@@ -96,30 +97,39 @@ class AssetCfg:
                                          # days (only while not in stop state)
     tp_old: bool = False        # legacy R2 four-condition take profit
     sl_old: bool = False        # legacy R3 stop loss (engine externally driven)
+    tp1_log: bool = False       # record per-day TP1 diagnostics (percentile,
+                                # gain, lock, trigger/block reason)
 
 
 # Valuation publication frequency -> TP1 observation-window parameters.
 # Daily-published factors: 1260 obs ~ 5y; monthly factors: 60 obs ~ 5y.
-TP1_FREQ = {"erp": dict(window=1260, min_obs=104, obs_per_reading=5),
-            "yield": dict(window=1260, min_obs=104, obs_per_reading=5),
-            "yield_credit": dict(window=1260, min_obs=104, obs_per_reading=5),
+# min_obs counts REAL observations converted to the required 104 weekly
+# readings: daily-published factors use 5 obs per weekly reading -> 520;
+# monthly factors use 24 monthly observations directly.
+TP1_FREQ = {"erp": dict(window=1260, min_obs=520, obs_per_reading=5),
+            "yield": dict(window=1260, min_obs=520, obs_per_reading=5),
+            "yield_credit": dict(window=1260, min_obs=520, obs_per_reading=5),
             "us_market_pe_neg": dict(window=60, min_obs=24, obs_per_reading=1)}
 
 
 def align_valuation(dates, val):
     """Causal alignment to the trading calendar.
 
-    Returns (value, fresh) arrays: value is the latest observation usable on
+    Returns (value, fresh, prior): value is the latest observation usable on
     each day (merge_asof on published+1d); fresh marks the first trading day
-    each real observation became visible. Repeated forward-carried values are
-    never marked fresh, so they cannot inflate the observation count.
+    each real observation became visible; prior is the list of raw
+    observations strictly before dates[0] -- the warm-up history that keeps
+    windowed and full replays on the identical percentile basis. Repeated
+    forward-carried values are never marked fresh, so they cannot inflate
+    the observation count.
     """
     aligned = pd.merge_asof(pd.DataFrame({"date": dates}), val, on="date")
     obs_idx = np.searchsorted(dates, val.date.to_numpy())
     obs_idx = obs_idx[obs_idx < len(dates)]
     fresh = np.zeros(len(dates), dtype=bool)
     fresh[np.unique(obs_idx)] = True
-    return aligned.v.to_numpy(), fresh
+    prior = val.loc[val.date < dates[0], "v"].to_numpy()
+    return aligned.v.to_numpy(), fresh, prior
 
 ASSETS = {
     "csi300": {"code": "110020", "kind": "equity", "val": "erp"},
@@ -155,7 +165,8 @@ def _sigma(P, i, h=60):
     return float(r.std(ddof=1))
 
 
-def simulate(dates, P, cfg: AssetCfg, val=None, val_fresh=None, rf_daily=None):
+def simulate(dates, P, cfg: AssetCfg, val=None, val_fresh=None, rf_daily=None,
+             val_hist=None):
     """val: optional array (aligned to dates) of RAW valuation attractiveness
     (e.g. ERP, higher = cheaper), forward-carried between publications.
     val_fresh: optional boolean array marking days when a NEW valuation
@@ -164,6 +175,10 @@ def simulate(dates, P, cfg: AssetCfg, val=None, val_fresh=None, rf_daily=None):
     only -- forward-filled repetitions never count as independent samples.
     Ties use the midrank rule: p = (less + 0.5*equal)/n, so a constant series
     is neutral (p=0.5) instead of looking permanently extreme.
+    val_hist: optional array of raw valuation observations strictly before
+    dates[0] (warm-up). They seed the percentile window so windowed and full
+    replays share the identical percentile basis; they never mark fresh
+    readings and never trigger rearm counts.
     rf_daily: array of daily risk-free simple returns for the momentum hurdle.
 
     NaN prices mark non-trading days (fund not yet trading, QDII holiday,
@@ -183,9 +198,19 @@ def simulate(dates, P, cfg: AssetCfg, val=None, val_fresh=None, rf_daily=None):
     tp_pending = []      # (settle_idx, amount) — TP proceeds awaiting re-entry
     tp_schedules = []    # [start_idx, remaining, days_left]
     tp1_lock = False; tp1_rearm_count = 0
+    tp1_log = [] if cfg.tp1_log else None
     # TP1 valuation observation state: real observations only (day, value).
-    val_days = np.flatnonzero(vf & np.isfinite(vp)) if vp is not None else None
-    val_vals = vp[val_days] if val_days is not None else None
+    # Warm-up observations get day=-1 so they seed the window but are never
+    # treated as fresh readings.
+    if vp is not None:
+        in_days = np.flatnonzero(vf & np.isfinite(vp))
+        prior = ([] if val_hist is None
+                 else [v for v in np.asarray(val_hist, dtype=float) if np.isfinite(v)])
+        val_days = np.concatenate([np.full(len(prior), -1), in_days])
+        val_vals = np.concatenate([np.asarray(prior, dtype=float), vp[in_days]])
+    else:
+        val_days = None
+        val_vals = None
     tp1_read_count = 0   # fresh valuation observations seen since lock
     armed = False; peak = -np.inf
     # TP2 re-arm state: remember the last completed trailing peak and whether
@@ -288,6 +313,12 @@ def simulate(dates, P, cfg: AssetCfg, val=None, val_fresh=None, rf_daily=None):
                     p_now = (float((hist < v_now).sum())
                              + 0.5 * float((hist == v_now).sum())) / len(hist)
                     new_obs = val_days[ptr - 1] == j
+                    if tp1_log is not None:
+                        tp1_log.append({"i": i, "j": j, "v": v_now, "p": p_now,
+                                        "hist_n": int(len(hist)),
+                                        "locked": bool(tp1_lock),
+                                        "gain": float(gain),
+                                        "new_obs": bool(new_obs)})
                     if tp1_lock:
                         if new_obs:
                             tp1_read_count += 1
@@ -301,6 +332,12 @@ def simulate(dates, P, cfg: AssetCfg, val=None, val_fresh=None, rf_daily=None):
                                     tp1_rearm_count = 0  # must be consecutive
                     elif p_now <= cfg.tp1.q:  # attractiveness pct: low = expensive
                         tp1_trigger = True
+                elif tp1_log is not None:
+                    tp1_log.append({"i": i, "j": j, "v": v_now, "p": None,
+                                    "hist_n": int(len(hist)),
+                                    "locked": bool(tp1_lock),
+                                    "gain": float(gain), "new_obs": False,
+                                    "block": "warmup_min_obs"})
         # ---- take profits (only when not in stop and profitable) ----
         if fresh and not stop and qty > 0 and gain > 0:
             sell_frac = 0.; tp_kind = None
@@ -381,6 +418,7 @@ def simulate(dates, P, cfg: AssetCfg, val=None, val_fresh=None, rf_daily=None):
     return {
         "wealth": np.asarray(wealth), "cash": np.asarray(cash_track),
         "events": [(int(i), k, float(a), float(g)) for i, k, a, g in events],
+        "tp1_log": tp1_log,
     }
 
 

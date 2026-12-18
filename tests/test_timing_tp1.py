@@ -123,7 +123,7 @@ class TestValuationAlignment(unittest.TestCase):
         # observation "published" such that date = published+1d = Sunday
         val = pd.DataFrame({"date": [pd.Timestamp("2024-01-07")],  # Sunday
                             "v": [0.05]})
-        aligned, fresh = align_valuation(dates, val)
+        aligned, fresh, _ = align_valuation(dates, val)
         fi = int(np.flatnonzero(fresh)[0])
         self.assertEqual(dates[fi], pd.Timestamp("2024-01-08"))  # Monday
         self.assertTrue(np.isnan(aligned[:fi]).all())
@@ -134,9 +134,40 @@ class TestValuationAlignment(unittest.TestCase):
         val = pd.DataFrame({"date": [pd.Timestamp("2024-01-02"),
                                      pd.Timestamp("2024-01-08")],
                             "v": [0.05, 0.06]})
-        _, fresh = align_valuation(dates, val)
+        _, fresh, _ = align_valuation(dates, val)
         self.assertEqual(int(fresh.sum()), 2)
 
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TestFullVsWindowedConsistency(unittest.TestCase):
+    def test_percentile_basis_identical_with_warmup(self):
+        """Windowed replay given pre-start observations must produce the same
+        TP1 percentiles as the full replay on overlapping days."""
+        n_full = 400
+        dates = mk_dates(n_full)
+        rng = np.random.RandomState(7)
+        P = np.cumprod(1 + rng.normal(0.0004, 0.012, n_full))
+        # daily valuation observations
+        vals = np.cumprod(1 + rng.normal(0.0, 0.01, n_full)) * 0.05
+        val = pd.Series(vals, index=dates).ffill().to_numpy()
+        fresh = np.ones(n_full, dtype=bool)
+        cfg = AssetCfg(code="t", buy_daily=BUY,
+                       tp1=TP1Cfg(q=.10, f=.5, window=120, min_obs=40,
+                                  obs_per_reading=5), tp1_log=True)
+        full = simulate(dates, P, cfg, val=val, val_fresh=fresh)
+        cut = 250
+        w_dates, w_P = dates[cut:], P[cut:]
+        w_val = val[cut:]
+        w_fresh = fresh[cut:]
+        prior = vals[:cut]
+        win = simulate(w_dates, w_P, cfg, val=w_val, val_fresh=w_fresh,
+                       val_hist=prior)
+        fp = {r["j"]: r["p"] for r in full["tp1_log"] if r["p"] is not None}
+        wp = {r["j"] + cut: r["p"] for r in win["tp1_log"] if r["p"] is not None}
+        common = set(fp) & set(wp)
+        self.assertTrue(common)
+        for j in common:
+            self.assertAlmostEqual(fp[j], wp[j], places=12)

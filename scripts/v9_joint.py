@@ -105,7 +105,7 @@ def main():
         rf = rf_full.reindex(cal).to_numpy()
         if not np.isfinite(rf).all():
             raise ValueError(f"risk-free history missing in window {seg}")
-        val, val_fresh = align_valuation(cal, erp_val)
+        val, val_fresh, val_prior = align_valuation(cal, erp_val)
         legs = [FundLeg(code=c, daily=v, sleeve=c, group="china", cap=cap_of[c])
                 for c, v in FINAL_PLAN.items()]
         summ, frame, _ = replay_portfolio(cal, P, PortfolioCfg(legs=legs, budget=TOTAL,
@@ -116,7 +116,7 @@ def main():
                            fee_buy=fee_map[CSI300_CODE], fee_redeem=.0005,
                            reinvest=True, release_days=20, **kw)
             sleeves[name] = simulate(cal, P[CSI300_CODE], cfg, val=val,
-                                     val_fresh=val_fresh, rf_daily=rf)
+                                     val_fresh=val_fresh, rf_daily=rf, val_hist=val_prior)
         st = sleeves["R0"]
         flows = np.full(len(cal), TOTAL)
         rows.append(dict(segment=seg, strategy="R0", twr_cagr=summ["twr_cagr"],

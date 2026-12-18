@@ -1,0 +1,19 @@
+{
+  "winners": {
+    "SL1": {
+      "trial": "SL1_H252_c1_f0.5",
+      "params": {
+        "family": "SL1",
+        "H": 252,
+        "c": 1,
+        "f": 0.5
+      },
+      "sha": "72fe22362b6b1a12",
+      "stage2": {
+        "variant": "SL1_H63_c1_f0.5__r1_a1.0_rel0",
+        "sha": "12a174ddf8c6008b"
+      }
+    }
+  },
+  "grid_sha": "45cba59f5a79e14b"
+}
