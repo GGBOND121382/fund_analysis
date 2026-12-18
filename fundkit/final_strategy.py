@@ -1,16 +1,20 @@
-"""Final executable investment system (V3-V7 consolidated).
+"""Final executable investment system (V3-V7 consolidated, V8/V9.1 timing decision).
 
 Frozen plan: fixed 305 CNY/day core + 1195 CNY/day new money (1500
 total; original allocation retained by the 2026-12 joint optimization, see
-reports/joint_grid/REPORT.md). The active CSI300-sleeve rule is now the V4
-SL1 fast-recovery trend stop (S2): it is the only timing rule with
-consistently non-negative evidence across the sleeve long history (TWR
-+0.54pp, MDD -4.8pp) and every joint-grid window (never worse, small
-positive). The valuation take-profit (S1) is DEMOTED to a warning-only
-input: it never triggered after 2021-08 and its long-history effect is
-slightly negative; S3 (S1+S2) is strictly worse than S2 alone.
+reports/joint_grid/REPORT.md). CSI300 sleeve runs S0 = plain static DCA
+with NO automatic take-profit / stop-loss: the V9.1 rerun
+(reports/selection_research_v9_1/) re-validated all timing families on
+repaired data (ERP history window fixed, real CGB risk-free 2011-2018,
+min_obs in true weekly units) and 0/127 configs passed outer acceptance --
+TP1/TP2/TP2vol failed the event gate (too few triggers), SL1 passed inner
+but lost 13.9-15.1pp annualized in the outer rebound folds (regime
+dependent), SL2 variants showed no inner joint improvement. The earlier
+S2 (V4 SL1 trend stop) is therefore kept RESEARCH-ONLY; the valuation
+take-profit (S1) remains a manual warning input only.
 
-Rule rationale (evidence base, see reports/final/REPORT.md):
+Rule rationale (evidence base, see reports/final/REPORT.md and
+reports/selection_research_v9_1/REPORT.md):
 - Extreme valuation: trailing-5y ERP percentile <= -0.8 (bottom decile of
   cheapness = top-decile expensiveness). Decile is a standard economic
   threshold; on 2018-2026 data it fires only in the 2020-12..2021-03 bubble.
@@ -21,9 +25,10 @@ Rule rationale (evidence base, see reports/final/REPORT.md):
   (V4 H4: scheduled re-entry beats parking cash; csi300 tp_reentry_days=10).
 - Re-arm hysteresis at -0.6: no repeated selling while valuation stays
   extreme; re-arms only after a 10pp normalization band.
-- NO stop-loss: all V4-V6 evidence (depth->forward-return mean reversion,
-  TSMOM gates, event attribution) rejects stop-loss boundaries for CSI300.
-  Deep drawdowns raise a WARNING for manual review instead.
+- NO stop-loss: V4-V6 evidence rejected stop-loss boundaries for CSI300,
+  and the V9.1 rerun confirmed the trend stop is regime dependent
+  (inner bear-market gains reversed in outer rebound folds). Deep drawdowns
+  raise a WARNING for manual review instead.
 - Daily buy continues through everything (fixed plan is never interrupted).
 
 Decisions use yesterday's signal and yesterday's marks; execution at today's
@@ -55,8 +60,8 @@ CSI300_CODE = "110020"
 
 WARNING_DRAWDOWN = 0.15  # manual-review alert on sleeve drawdown; never auto-sells
 
-# Active CSI300 rule (final): S2 = V4 SL1 fast-recovery trend stop.
-CSI300_STRATEGY = "S0"  # V8: S2 research only until revalidated
+# Active CSI300 rule (final, V9.1): S0 = static DCA, no auto TP/SL.
+CSI300_STRATEGY = "S0"  # V9.1: all timing families failed outer validation
 from fundkit.timing_v3 import SL1Cfg as _SL1Cfg  # noqa: E402
 SL1_V4 = _SL1Cfg(H=252, c=1, f=0.25, r=1, a=1.0)
 SL1_SETTLE_DAYS = 3       # scenario assumption (real settlement unverifiable)
